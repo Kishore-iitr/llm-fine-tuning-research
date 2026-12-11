@@ -1,0 +1,9 @@
+{
+  "n": 1319,
+  "flagged": {
+    "negative": 146,
+    "non_integer": 267,
+    "listed": 0
+  },
+  "clean": 906
+}

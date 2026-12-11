@@ -1,0 +1,19 @@
+# Versions the code and test suite were run with (Python 3.14, CPU, Windows 11).
+# GPU box: install these, then requirements-gpu.txt.
+torch==2.12.0
+transformers==5.12.0
+trl==1.19.0
+peft==0.22.0
+accelerate==1.14.0
+datasets==5.2.0
+huggingface_hub==1.33.0
+tokenizers==0.22.2
+safetensors==0.8.0
+numpy==2.4.4
+scipy==1.17.1
+scikit-learn==1.9.0
+pandas==3.0.3
+matplotlib==3.11.2
+pyarrow==24.0.0
+PyYAML==6.0.3
+pytest==9.2.0

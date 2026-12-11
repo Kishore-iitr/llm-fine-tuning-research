@@ -1,0 +1,21 @@
+# Kaggle T4 (x2), 16 GB each, compute capability 7.5: no bf16.  Pass with --override.
+# fp16 mixed precision: LoRA keeps the frozen base weights in fp16 and the adapters in fp32;
+# HF Trainer's GradScaler applies dynamic loss scaling.  Run `scripts/kaggle_check.py` first:
+# it checks activations for fp16 overflow, that a short fp16 run is stable, and that the
+# largest micro-batch fits without gradient checkpointing.
+# One run per GPU (CUDA_VISIBLE_DEVICES + --shard), so per-device batch x accumulation = 64.
+training:
+  bf16: false
+  fp16: true
+  # Speed: TRL computes the loss in chunks (the 152k-vocab logits are never stored whole), so
+  # memory goes to activations.  Batch 2 without gradient checkpointing skips the recomputation
+  # (about a quarter of the training time).  Calculator-format examples are at most 1,024 tokens,
+  # so their micro-batches are at most 2,048 tokens; only condition C (up to 2,048-token
+  # programs) can exceed that, and then checkpointing turns itself on.
+  per_device_batch: 2
+  gradient_checkpointing: auto      # on only if per-device batch x longest example > the line below
+  checkpointing_above_tokens: 2048  # kaggle_check.py train measures peak memory at this size
+  liger_kernel: true                # Liger's Triton RMSNorm/RoPE/SwiGLU kernels (pinned in requirements-gpu.txt)
+  checkpoint_every: 25              # resumable across 12-hour sessions
+# Full fine-tuning does not fit a 16 GB T4 (fp32 master weights + AdamW states for 1.5B
+# parameters is ~25 GB); the full-FT control needs a larger GPU.

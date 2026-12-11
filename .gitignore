@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+*.tmp
+
+# downloads and regenerable artefacts (scripts/download_data.py, make_tiny_model.py, kaggle_bundle.py)
+data/raw/
+data/models/
+data/tokenizers/
+kaggle_upload/
+
+# results: they live on the Hugging Face Hub (offload/hub.py, scripts/hub_sync.py)
+runs/
+runs_smoke/
+results/
+results_fake/
+kaggle_out/
+
+# personal notes
+Novel ICML research idea shortlist.md

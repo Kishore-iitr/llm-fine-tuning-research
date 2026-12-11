@@ -1,0 +1,3 @@
+name: smollm2-1.7b
+path: HuggingFaceTB/SmolLM2-1.7B-Instruct
+role: weaker arithmetic

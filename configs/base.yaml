@@ -1,0 +1,61 @@
+# Shared recipe (spec section 4).  Every run uses this unless its run list overrides it.
+data_dir: data
+output_root: runs
+
+# Training problems per dataset (absent: all).  ArithChain trains on the first 5,000 of its
+# 10,000 generated problems.  Problems are generated independently in id order, so these are
+# a random sample, and every condition (A, B, B', C, mixtures) gets the same ids.
+train_size:
+  arithchain: 5000
+
+training:
+  epochs: 3
+  lr_lora: 2.0e-4
+  lr_full: 1.0e-5
+  scheduler: cosine
+  warmup_ratio: 0.03
+  effective_batch: 64        # per_device_batch * grad_accum * n_gpus
+  per_device_batch: 8
+  max_length: 1024
+  max_length_program: 2048   # condition C
+  adam_beta1: 0.9
+  adam_beta2: 0.999
+  weight_decay: 0.0
+  bf16: true                 # base weights and adapters in bf16; no quantised base (no QLoRA)
+  gradient_checkpointing: true
+  logging_steps: 10
+  eval_each_epoch: true      # the 500-problem validation slice only confirms convergence
+  check_masks: true          # run the mask invariants on every example before training
+  fp16: false                # T4 (no bf16): configs/kaggle_t4.yaml sets bf16 false, fp16 true
+  checkpoint_every: 25       # optimiser steps between resumable checkpoints (0: none); kept: the latest
+  max_steps: null            # set: a fixed number of optimiser steps instead of epochs
+
+# Recovery runs (continue a trained B adapter on n A-format held-out problems) use a fixed
+# budget for every n: batch 16 for 192 steps = 3 epochs at n = 1024; smaller n cycle the data
+# more.  The adapter is also saved at the listed steps (runs/<name>/adapters/step<k>/) to check
+# whether small-n runs overfit.
+recovery:
+  effective_batch: 16
+  max_steps: 192
+  save_adapters_at: [48, 96, 192]
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+eval:
+  max_new_tokens: 1024
+  max_new_tokens_program: 2048
+  max_calls: 16
+  corrupt_prob: 0.2
+  passk_n: 64
+  passk_ks: [1, 4, 16, 64]
+  passk_temperature: 0.7
+  passk_top_p: 0.95
+  passk_subset: 500
+  passk_seeds: [0]           # pass@k only for runs with these seeds (null: every seed); the base model counts as 0
+  deployments: [D1, D2, D3, D4, D5]
+  test_size:                 # problems scored per test set (absent: all): the first N in id order
+    arithchain: 400          # per digit band (arithchain_d2..d6): 400 of the 1,000, the same for every run

@@ -1,0 +1,3 @@
+name: qwen2.5-3b
+path: Qwen/Qwen2.5-3B-Instruct
+role: scale check (optional)

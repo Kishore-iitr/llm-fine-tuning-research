@@ -1,0 +1,27 @@
+# GPU environment (Linux + CUDA; Kaggle T4 x2).  One environment for training and vLLM:
+#   pip install -r requirements-gpu.txt
+# vLLM 0.31.0 is the newest release whose pins accept the tested transformers 5.12.0 and
+# tokenizers 0.22.2 (vLLM 0.32+ require transformers >= 5.16.1).  It pins torch==2.13.0
+# (the CPU suite ran on 2.12.0), which pip installs with it.  On a T4 vLLM's V1 engine has
+# no FlashAttention and uses its Triton attention backend in fp16.  Not run here (no GPU):
+# scripts/kaggle_check.py env is the first cell of every Kaggle job.
+# liger-kernel: Triton RMSNorm/RoPE/SwiGLU kernels for training (training.liger_kernel, on in
+# configs/kaggle_t4.yaml); needs torch>=2.1.2 and triton (installed with torch on Linux).
+# kaggle_check.py train checks that it runs on a T4.
+vllm==0.31.0
+liger-kernel==0.8.6
+transformers==5.12.0
+tokenizers==0.22.2
+trl==1.19.0
+peft==0.22.0
+accelerate==1.14.0
+datasets==5.2.0
+huggingface_hub==1.33.0
+safetensors==0.8.0
+numpy==2.4.4
+scipy==1.17.1
+scikit-learn==1.9.0
+pandas==3.0.3
+pyarrow==24.0.0
+PyYAML==6.0.3
+pytest==9.2.0

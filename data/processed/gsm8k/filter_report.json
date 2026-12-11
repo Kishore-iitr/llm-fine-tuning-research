@@ -1,0 +1,39 @@
+{
+  "narrow_unannotated_equation_rate": 0.10611534858825104,
+  "n_input": 7473,
+  "n_kept": 5837,
+  "kept_rate": 0.7810785494446675,
+  "dropped": {
+    "unannotated_arithmetic": 1077,
+    "no_annotations": 95,
+    "trivial_note": 332,
+    "stray_number": 76,
+    "replay_fail": 56
+  },
+  "dropped_rate": {
+    "unannotated_arithmetic": 0.14411882778000804,
+    "no_annotations": 0.012712431419777867,
+    "trivial_note": 0.04442660243543423,
+    "stray_number": 0.010169945135822294,
+    "replay_fail": 0.007493643784290111
+  },
+  "calc_spans": {
+    "lhs_matched": 22735,
+    "lhs_unmatched": 205,
+    "no_restatement": 123,
+    "repeat_consumed": 23058,
+    "repeat_missing": 5,
+    "n_steps": 19754
+  },
+  "kept_with_stray_numbers": 0,
+  "kept_answer_is_last_step": 5837,
+  "splits": {
+    "recovery": 1024,
+    "val": 500,
+    "train": 4313
+  },
+  "test": {
+    "n": 1319,
+    "with_gold_steps": 1028
+  }
+}

@@ -1,0 +1,4 @@
+# Random-init 2-layer Qwen2 with the real Qwen2.5 tokenizer (scripts/make_tiny_model.py); CPU tests and smoke runs.
+name: tiny
+path: data/models/tiny-qwen2.5
+role: tests

@@ -1,0 +1,8 @@
+# Overrides for scripts/smoke.py (tiny model, CPU, a few steps).
+training:
+  epochs: 1
+  effective_batch: 4
+  per_device_batch: 2
+  eval_each_epoch: false
+  gradient_checkpointing: false
+  logging_steps: 1
