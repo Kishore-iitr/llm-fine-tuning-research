@@ -1,0 +1,5 @@
+# Speed-only settings for GPUs with >= 38 GiB (A100, H100), on top of configs/kaggle_t4.yaml;
+# see configs/gpu_24gb.yaml.  fp16 like every other GPU, effective batch 64.
+training:
+  per_device_batch: 8
+  checkpointing_above_tokens: 12288  # 8 x 1536 tokens without checkpointing

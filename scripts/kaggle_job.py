@@ -1,8 +1,8 @@
-"""One Kaggle GPU session: train and evaluate a run list on T4 x2, one worker per GPU.
+"""One GPU session (Kaggle T4 x2, Colab, any machine): train and evaluate a run list, one worker per GPU.
 
     python3 -I -X utf8 scripts/kaggle_job.py --runs configs/runs/pilot.yaml --hours 11
 
-Worker i (CUDA_VISIBLE_DEVICES=i) trains runs i, i+2, ... of the list (fp16 recipe,
+Worker i (CUDA_VISIBLE_DEVICES=i) trains runs i, i+n, ... of the list (fp16 recipe on every GPU,
 resumable checkpoints), then evaluates them under D1-D5 with vLLM (adapter merged
 into the base).  Everything stops cleanly before ``--hours`` so the session ends on
 its own and Kaggle saves /kaggle/working.  Start the same command in the next
@@ -41,7 +41,9 @@ def main() -> None:
     ap.add_argument("--runs", required=True)
     ap.add_argument("--out", default="/kaggle/working/runs")
     ap.add_argument("--hours", type=float, default=11.0, help="wall-time budget for this session")
-    ap.add_argument("--gpus", type=int, default=2)
+    ap.add_argument("--gpus", type=int, help="workers, one per GPU (default: every visible GPU)")
+    ap.add_argument("--recipe", nargs="*", help="training override yamls (default: configs/kaggle_t4.yaml, "
+                                                "fp16 on every GPU, + gpu_24gb/gpu_40gb.yaml by GPU memory)")
     ap.add_argument("--test-sets", nargs="+", default=ALL_SETS)
     ap.add_argument("--deployments", nargs="+", default=["D1", "D2", "D3", "D4", "D5"])
     ap.add_argument("--passk", action="store_true", help="pass@k (n=64, D4) on the GSM8K subset")
@@ -94,6 +96,13 @@ def hub_start(args, out: Path, job: str):
 
 
 def run_job(args, out: Path, logs: Path, job: str, end: float) -> None:
+    from offload.hardware import gpu_recipe, nvidia_gpus
+
+    gpus = nvidia_gpus()
+    args.gpus = args.gpus or max(1, len(gpus))
+    recipe = [str(Path(r)) for r in args.recipe] if args.recipe else [str(r) for r in gpu_recipe(gpus)]
+    print(f"[job] {args.gpus} worker(s) on {', '.join(g['name'] for g in gpus) or 'no GPU found'}; "
+          f"training recipe {' + '.join(Path(r).name for r in recipe)}", flush=True)
     py = [sys.executable, "-I", "-X", "utf8"]
     procs = []
     for i in range(args.gpus):
@@ -101,10 +110,12 @@ def run_job(args, out: Path, logs: Path, job: str, end: float) -> None:
         shard = f"{i}/{args.gpus}"
         if not args.eval_only:
             steps.append(py + [str(ROOT / "scripts" / "train.py"), "--runs", args.runs, "--shard", shard,
-                               "--override", str(ROOT / "configs" / "kaggle_t4.yaml"), "--out", str(out),
+                               "--override", *recipe, "--out", str(out),
                                "--skip-existing", "--stop-after-hours", "{H}"])
         if not args.train_only:
-            ev = ["--backend", "vllm", "--merge-lora", "--test-sets", *args.test_sets, "--deployments",
+            # fp16 on every GPU (a T4 has no bf16), so evaluations from different GPUs are comparable
+            ev = ["--backend", "vllm", "--merge-lora", "--dtype", "float16", "--test-sets", *args.test_sets,
+                  "--deployments",
                   *args.deployments, "--skip-existing", "--stop-after-hours", "{H}"]
             if args.passk:
                 ev.append("--passk")

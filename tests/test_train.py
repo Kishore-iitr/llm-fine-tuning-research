@@ -127,3 +127,20 @@ def test_arithchain_train_size_is_the_same_fair_half_for_every_condition(data_di
         full = Counter(pool[i][key] for i in everything)
         for v in full:
             assert abs(half[v] / n - full[v] / len(everything)) < 0.02, (key, v)
+
+
+def test_gpu_recipe_is_fp16_everywhere_with_the_same_effective_batch():
+    """Kaggle T4s, a Colab T4 and Colab L4/A100s must train the same recipe (only the micro-batch differs)."""
+    from offload.config import deep_update, load_base, load_yaml
+    from offload.hardware import gpu_recipe
+
+    seen = set()
+    for mib in (15360, 23034, 40960, 81920):
+        cfg = load_base()
+        for f in gpu_recipe([{"memory_mib": mib, "compute_cap": 8.0}]):
+            cfg = deep_update(cfg, load_yaml(f))
+        t = cfg["training"]
+        assert (t["fp16"], t["bf16"], t["effective_batch"]) == (True, False, 64)
+        assert 64 % t["per_device_batch"] == 0
+        seen.add(t["per_device_batch"])
+    assert seen == {2, 4, 8}

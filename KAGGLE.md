@@ -1,8 +1,16 @@
-# Running the GPU stages on Kaggle (T4 ×2)
+# Running the GPU stages on Google Colab or Kaggle
 
-**Notebooks:** `kaggle_notebooks/01_…08_*.ipynb` (made by `scripts/kaggle_notebooks.py`; order in `kaggle_notebooks/README.md`). Each one clones the code from GitHub and keeps all its state on the Hugging Face Hub, so **a crashed or timed-out session continues when you run the same notebook again**. Import them with File → Import Notebook.
+**Notebooks:** `notebooks/01_…08_*.ipynb` (made by `scripts/make_notebooks.py`; order and Colab links in `notebooks/README.md`). The same notebooks run on Google Colab, on Kaggle and on any Linux GPU machine; the first cell finds out where it is. Each one clones the code from GitHub and keeps all its state on the Hugging Face Hub, so **a crashed, disconnected or timed-out session continues when you run the same notebook again**, on either platform. Never run the same notebook in two places at once.
 
-Nothing here has run on Kaggle yet. This machine has no GPU. The first cell of every job is a check (`scripts/kaggle_check.py`), so problems show up in the first minutes, not hours in.
+Nothing here has run on a GPU yet (this laptop's 4 GB RTX 3050 is too small for the study). The first cell of every job is a check (`scripts/kaggle_check.py env`), so problems show up in the first minutes, not hours in.
+
+## Google Colab
+
+* **Open** a notebook from its link in `notebooks/README.md` (or File → Open notebook → GitHub → `Kishore-iitr/llm-fine-tuning-research`). Runtime → Change runtime type → a GPU: **T4** on the free tier; with Colab Pro an **L4** (roughly 1.5–2× a T4) or **A100** (roughly 4–6×; both rough estimates).
+* **Secret:** the key icon on the left → Add new secret → name `HF_TOKEN`, value a Hugging Face token with **write** access → switch on *Notebook access*. Colab may also ask once to grant access when the first cell reads it.
+* **Run:** Runtime → Run all. Keep the browser tab open: free Colab ends sessions whose tab is closed or idle, and caps GPU time per day without saying how much. That only costs time here: the job lost at most its last 10 minutes, so run the notebook again.
+* **One GPU:** `kaggle_job.py` starts one worker per visible GPU, so on Colab one worker does every run in turn; the hours below double compared with Kaggle's T4 ×2. Job 1 writes the programs with the 4-bit AWQ version of the program writer on one T4 (the fp16 one needs 14.2 GiB), and with the fp16 one on an L4 or A100. Job 4 runs its two parts one after the other.
+* **Same recipe on every GPU.** A T4 has no bf16, so every GPU trains and evaluates in **fp16** (`configs/kaggle_t4.yaml`; evaluation and the mechanistic analysis pass `float16`), with the same effective batch of 64. A GPU with ≥ 22 GiB only uses a bigger micro-batch and less gradient checkpointing (`configs/gpu_24gb.yaml`, `gpu_40gb.yaml`), which does not change the result. So runs from a Colab T4, a Colab L4/A100 and Kaggle T4s can be mixed in one grid, and a half-trained run can continue on another GPU.
 
 ## What Kaggle gives (checked 8 Dec 2026)
 
@@ -35,7 +43,7 @@ Qwen2.5 has not been run in fp16 for this project, and fp16 overflows above 65,5
 * `fp16`: the largest residual-stream value per layer, any inf/NaN, and the fp16 vs fp32 per-token loss on 32 training examples;
 * `train`: a 30-step fp16 LoRA run (loss curve, steps the loss scaler skipped, and the training tokens/s). It then trains one step on the largest micro-batch that runs without gradient checkpointing (2 × 1,024 tokens) and reports peak memory.
 
-If `fp16` or the training part of `train` prints FAIL, set `training.fp16: false` in `configs/kaggle_t4.yaml` and rerun. That gives fp32, which is about 3–4× slower and changes the budget below.
+If `fp16` or the training part of `train` prints FAIL, there are two ways out, both in `configs/kaggle_t4.yaml` (the recipe every GPU uses): `training.fp16: false` gives fp32 on every GPU, about 3–4× slower; or `bf16: true, fp16: false` gives bf16, which then needs an L4 or A100 for every run (a T4 refuses to train it). Decide before Job 2, so every run uses the same precision.
 
 Two other failures have their own fixes in the same file:
 
@@ -72,7 +80,7 @@ The repo mirrors `/kaggle/working` (`offload/hub.py`):
 * Every result file is written atomically (temporary file, then rename), so neither a crash nor an upload ever sees half a file.
 * `python3 -X utf8 scripts/hub_sync.py status` (on your machine, after `hf auth login`) lists finished runs, resumable checkpoints and complete evaluations.
 
-## Notebook settings (every job)
+## Kaggle notebook settings (every job)
 
 * Accelerator: **GPU T4 ×2** (notebook 8: none). Internet: **on**. Secret: **HF_TOKEN**.
 * Run with **Save Version → Save & Run All (Commit)**. That runs unattended for up to 12 hours. Every long step stops itself before its time budget, so the session ends on its own after a final push.

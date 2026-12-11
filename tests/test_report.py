@@ -204,11 +204,13 @@ def test_collect_kaggle_merges_runs_skips_checkpoints_and_copies_programs(tmp_pa
 
 
 def test_generated_notebooks_are_valid_python():
-    import kaggle_notebooks as kn
+    import make_notebooks as mn
 
-    nbs = kn.notebooks()
+    nbs = mn.notebooks()
     assert list(nbs)[:4] == ["01_programs_and_checks", "02_pilot", "03_core", "04_recovery_and_mech"]
     for name, cells in nbs.items():
         code = "\n".join(re.sub(r"^!.*$", "pass", "".join(c["source"]), flags=re.M)
                          for c in cells if c["cell_type"] == "code")
         ast.parse(code, filename=name)
+        assert "/kaggle/working" not in code.replace('os.path.isdir("/kaggle/working")', "").replace(
+            '"kaggle", "/kaggle/working"', "")  # every path goes through WORK, so Colab works too

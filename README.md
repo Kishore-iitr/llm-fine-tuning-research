@@ -21,7 +21,7 @@ offload/
   hub.py               Hugging Face Hub as the resume store: pull at start, push every 10 min, crash-safe
   mech/                positions, residual caches, probes, covariance projection, patching, CKA, lens
 configs/  base.yaml (shared recipe), models/*.yaml, runs/{pilot,core,main,extras,family2,scale}.yaml, smoke.yaml
-kaggle_notebooks/  one notebook per Kaggle job (made by scripts/kaggle_notebooks.py; order in its README)
+notebooks/         one notebook per GPU job, for Colab, Kaggle or any GPU machine (made by scripts/make_notebooks.py; order in its README)
 scripts/  one script per stage (below)
 tests/    pytest suite (CPU only)
 ```
@@ -304,7 +304,7 @@ The smoke script does four things:
 
 ## GPU: Kaggle and others
 
-`KAGGLE.md` has the exact steps for Kaggle's T4 ×2 (fp16, vLLM 0.31, one worker per GPU). It also has the GPU-hour estimates and says which part of the grid fits the quota.
+`notebooks/README.md` lists the GPU jobs in order, with Colab links; the same notebooks run on Google Colab (one T4, L4 or A100), on Kaggle (T4 ×2) and on any Linux GPU machine. `KAGGLE.md` has the details: fp16 on every GPU (so runs from different GPUs are comparable; a bigger GPU only uses a bigger micro-batch, `configs/gpu_24gb.yaml`, `gpu_40gb.yaml`), vLLM 0.31, one worker per GPU, the GPU-hour estimates and which part of the grid fits.
 
 **Everything a GPU job produces is stored on the Hugging Face Hub** (a private dataset repo, `<your HF user>/offload-study`; `offload/hub.py`): adapters, resumable training checkpoints, evaluations, mechanistic outputs, programs and logs. A job pulls its state when it starts, pushes every 10 minutes and once more at the end, so a crashed or timed-out session continues when it is started again. Result files are written atomically, a checkpoint is uploaded only when complete, and training resumes from the newest complete checkpoint. `scripts/hub_sync.py` shows the repo's state (`status`), pulls results to this machine (`pull`) and pushes a folder (`push`). It needs `HF_TOKEN` (a write token) or `hf auth login`; `kaggle_job.py --hub` works on any GPU machine, not only Kaggle.
 

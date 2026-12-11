@@ -1,0 +1,7 @@
+# Speed-only settings for GPUs with >= 22 GiB (L4, A10; Colab Pro), applied on top of
+# configs/kaggle_t4.yaml by scripts/kaggle_job.py (offload.hardware.gpu_recipe).  Precision stays
+# fp16 on every GPU so runs trained on a T4 and on an L4/A100 are comparable; the effective batch
+# (64) is unchanged, only the micro-batch / accumulation split and gradient checkpointing differ.
+training:
+  per_device_batch: 4
+  checkpointing_above_tokens: 6144  # 4 x 1536 tokens without checkpointing (kaggle_check.py train measures it)

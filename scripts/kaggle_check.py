@@ -125,7 +125,14 @@ def cmd_train(args) -> None:
     from offload.config import CONFIG_DIR, RunConfig, deep_update, load_base, load_yaml
     from offload.train import train
 
-    base = deep_update(load_base(), load_yaml(CONFIG_DIR / "kaggle_t4.yaml"))
+    from offload.hardware import gpu_recipe
+
+    files = [Path(r) for r in args.recipe] if args.recipe else gpu_recipe()
+    args.recipe = files[-1]  # the file that sets checkpointing_above_tokens
+    print(f"training recipe: {' + '.join(f.name for f in files)}")
+    base = load_base()
+    for f in files:
+        base = deep_update(base, load_yaml(f))
     base = deep_update(base, {"training": {"logging_steps": 1, "eval_each_epoch": False, "checkpoint_every": 0,
                                            "warmup_ratio": 0.1}})
     out = Path(args.out)
@@ -147,11 +154,11 @@ def cmd_train(args) -> None:
           f"{'on' if meta['liger_kernel'] else 'off'}, micro-batch {meta['per_device_batch']}, "
           f"longest example {meta['longest_example']} tokens")
     if any(not math.isfinite(x) for x in losses) or bad > max(3, len(logs) // 5):
-        print("FAIL fp16 training: non-finite losses or too many skipped steps")
+        print(f"FAIL {meta['precision']} training: non-finite losses or too many skipped steps")
     elif losses[-1] >= losses[0]:
-        print("WARN fp16 training: loss did not go down")
+        print(f"WARN {meta['precision']} training: loss did not go down")
     else:
-        print(f"PASS fp16 training ({losses[0]:.3f} -> {losses[-1]:.3f})")
+        print(f"PASS {meta['precision']} training ({losses[0]:.3f} -> {losses[-1]:.3f})")
     _memory_probe(args, base)
 
 
@@ -185,13 +192,14 @@ def _memory_probe(args, base: dict) -> None:
     g = torch.Generator().manual_seed(0)
     ids = torch.randint(100, tok.vocab_size - 100, (per_dev, length), generator=g).tolist()
     ds = Dataset.from_dict({"input_ids": ids, "labels": ids})
-    model = AutoModelForCausalLM.from_pretrained(path, dtype=torch.float16)
+    bf16 = bool(r.get("bf16"))
+    model = AutoModelForCausalLM.from_pretrained(path, dtype=torch.bfloat16 if bf16 else torch.float16)
     lc = base["lora"]
     model = get_peft_model(model, LoraConfig(r=lc["r"], lora_alpha=lc["alpha"], lora_dropout=lc["dropout"],
                                              target_modules=list(lc["target_modules"]), bias="none",
                                              task_type="CAUSAL_LM"))
     cfg = SFTConfig(output_dir=str(Path(args.out) / "probe"), max_steps=1, per_device_train_batch_size=per_dev,
-                    gradient_accumulation_steps=1, fp16=True, gradient_checkpointing=False,
+                    gradient_accumulation_steps=1, fp16=not bf16, bf16=bf16, gradient_checkpointing=False,
                     use_liger_kernel=bool(r.get("liger_kernel")), max_length=length, packing=False,
                     padding_free=False, dataset_kwargs={"skip_prepare_dataset": True}, remove_unused_columns=False,
                     report_to="none", save_strategy="no", logging_steps=1)
@@ -201,13 +209,13 @@ def _memory_probe(args, base: dict) -> None:
         trainer.train()
     except torch.cuda.OutOfMemoryError:
         print(f"FAIL memory: out of memory at {per_dev} x {length} tokens without checkpointing; lower "
-              f"checkpointing_above_tokens in configs/kaggle_t4.yaml to {budget // 2}")
+              f"checkpointing_above_tokens in configs/{args.recipe.name} to {budget // 2}")
         return
     total = torch.cuda.get_device_properties(0).total_memory
     peak = torch.cuda.max_memory_reserved()
     msg = f"{per_dev} x {length} tokens without checkpointing: peak {peak / 2**30:.1f} of {total / 2**30:.1f} GiB"
     if peak > 0.92 * total:
-        print(f"WARN memory: {msg}; lower checkpointing_above_tokens in configs/kaggle_t4.yaml to {budget // 2}")
+        print(f"WARN memory: {msg}; lower checkpointing_above_tokens in configs/{args.recipe.name} to {budget // 2}")
     else:
         print(f"PASS memory: {msg}")
 
@@ -249,7 +257,8 @@ def main() -> None:
     p = sub.add_parser("train")
     p.add_argument("--model", default="qwen2.5-1.5b")
     p.add_argument("--steps", type=int, default=30)
-    p.add_argument("--out", default="/tmp/fp16_check" if Path("/kaggle").exists() else "runs_fp16_check")
+    p.add_argument("--out", default="/tmp/fp16_check" if Path("/tmp").is_dir() else "runs_fp16_check")
+    p.add_argument("--recipe", nargs="*", help="training override yamls (default: picked from the GPU memory)")
     p = sub.add_parser("gen")
     p.add_argument("--model", default="qwen2.5-1.5b")
     p.add_argument("--model-path")

@@ -56,10 +56,18 @@ def run_info(args, which: str = "run"):
     return resolve_path(load_model(name)["path"]), None, args.fmt, ROOT / "runs" / f"{name}__base" / "mech"
 
 
+def _cuda() -> bool:
+    import torch
+
+    return torch.cuda.is_available()
+
+
 def load_model_for(model_path, adapter, device):
     from offload.eval.backends import HFBackend
 
-    be = HFBackend.from_pretrained(model_path, adapter_path=adapter, device=device)
+    # fp16 on every GPU (a T4 has no bf16), so caches made on different GPUs are comparable
+    dtype = "float16" if (device or ("cuda" if _cuda() else "cpu")) != "cpu" else "auto"  # auto: fp32 on CPU
+    be = HFBackend.from_pretrained(model_path, adapter_path=adapter, device=device, dtype=dtype)
     return be.model, be.tokenizer
 
 
