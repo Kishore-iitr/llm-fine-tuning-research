@@ -32,7 +32,7 @@ import shutil  # noqa: E402
 import tempfile  # noqa: E402
 import time  # noqa: E402
 
-from offload.config import load_base, load_model, load_runs, shard  # noqa: E402
+from offload.config import load_base, load_model, load_runs, part, shard  # noqa: E402
 from offload.eval.backends import load_backend, merge_adapter  # noqa: E402
 from offload.eval.run import TEST_SETS, eval_is_complete, evaluate, passk_applies, print_summary  # noqa: E402
 from offload.runtime.engine import Limits  # noqa: E402
@@ -56,6 +56,7 @@ def main() -> None:
     ap.add_argument("--run", help="a training run directory (has run.json and model/)")
     ap.add_argument("--runs", help="a run-list YAML: evaluate every finished run in it")
     ap.add_argument("--runs-dir", default=str(ROOT / "runs"), help="where --runs looks for run directories")
+    ap.add_argument("--part", help="k/n: only part k of --runs split n ways (one part per session/account)")
     ap.add_argument("--shard", help="i/n: every n-th run of --runs starting at i (one worker per GPU)")
     ap.add_argument("--model", help="model config name, for the base model")
     ap.add_argument("--checkpoint", help="evaluate adapters/<checkpoint> (e.g. step48) instead of model/")
@@ -92,7 +93,7 @@ def main() -> None:
     ev = base["eval"]
     targets = []
     if args.runs:
-        for r in shard(load_runs(args.runs), args.shard):
+        for r in shard(part(load_runs(args.runs), args.part), args.shard):
             d = Path(args.runs_dir) / r.name
             if not (d / "run.json").exists():
                 print(f"[missing] {r.name}: not trained (yet)")

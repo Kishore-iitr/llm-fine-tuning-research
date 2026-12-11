@@ -24,7 +24,7 @@ import argparse  # noqa: E402
 
 import time  # noqa: E402
 
-from offload.config import RunConfig, deep_update, load_base, load_runs, load_yaml, shard  # noqa: E402
+from offload.config import RunConfig, deep_update, load_base, load_runs, load_yaml, part, shard  # noqa: E402
 from offload.train import train  # noqa: E402
 
 
@@ -46,6 +46,7 @@ def main() -> None:
     ap.add_argument("--max-steps", type=int)
     ap.add_argument("--limit", type=int, help="use only the first N training problems (debugging)")
     ap.add_argument("--skip-existing", action="store_true")
+    ap.add_argument("--part", help="k/n: only part k of the run list split n ways (one part per session/account)")
     ap.add_argument("--shard", help="i/n: train every n-th run starting at i (one worker per GPU)")
     ap.add_argument("--stop-after-hours", type=float,
                     help="stop cleanly (checkpoint saved) once this much wall time has passed")
@@ -63,7 +64,7 @@ def main() -> None:
                           require_programs=args.require_programs)]
     if args.only:
         runs = [r for r in runs if any(s in r.name for s in args.only)]
-    runs = shard(runs, args.shard)
+    runs = shard(part(runs, args.part), args.shard)
     out_root = Path(args.out) if args.out else ROOT / base.get("output_root", "runs")
     deferred = []
     for r in runs:

@@ -30,6 +30,10 @@ bigger micro-batch. "T4-hours" below are hours on one T4; Kaggle's T4 x2 halves 
 | 7 | 07_scale_3b | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/07_scale_3b.ipynb) | optional, ~34 T4-hours: rerun until 9/9 |
 | 8 | 08_report | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/08_report.ipynb) | CPU, minutes; any time |
 
+**Two accounts (or Kaggle + Colab) at once:** in notebooks 2, 3, 5, 6 and 7 set `PART = "1/2"` in one place
+and `PART = "2/2"` in the other; each does a different half of the runs (KAGGLE.md, "Two sessions at once").
+Notebooks 1 and 4 run in one place only.
+
 Jobs 1-4 are the core result set. Read Job 1's check lines before Job 2.
 After Job 2, decide the pilot gate on your machine:
 `python3 -X utf8 scripts/hub_sync.py pull --runs configs/runs/pilot.yaml --base-model qwen2.5-1.5b`,

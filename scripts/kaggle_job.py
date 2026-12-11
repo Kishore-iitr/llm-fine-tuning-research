@@ -55,11 +55,22 @@ def main() -> None:
     ap.add_argument("--hub", action="store_true", help="pull from / push to the Hugging Face Hub (resume store)")
     ap.add_argument("--hub-repo", help="dataset repo (default $HF_REPO or <HF user>/offload-study)")
     ap.add_argument("--hub-every", type=float, default=10.0, help="minutes between pushes")
-    ap.add_argument("--job", help="name for logs/ and results/ (default: the run list's file name)")
+    ap.add_argument("--job", help="name for logs/ and results/ (default: the run list's file name [+ _part k of n])")
+    ap.add_argument("--part", help="k/n: run only part k of the list split n ways, so n sessions (e.g. two Kaggle "
+                                   "accounts) share a job without overlap; the base models go with part 1")
     args = ap.parse_args()
     end = time.time() + 3600 * args.hours
     out = Path(args.out)
-    job = args.job or Path(args.runs).stem
+    if args.part and args.part.split("/")[1] == "1":
+        args.part = None
+    if args.part:
+        from offload.config import load_runs, part
+
+        k, n = args.part.split("/")
+        if k != "1":
+            args.base_model = []  # the base models are evaluated by part 1 only
+        print(f"[job] part {k} of {n}: {', '.join(r.name for r in part(load_runs(args.runs), args.part))}")
+    job = args.job or Path(args.runs).stem + (f"_part{args.part.replace('/', 'of')}" if args.part else "")
     logs = out.parent / "logs" / job
     logs.mkdir(parents=True, exist_ok=True)
     out.mkdir(parents=True, exist_ok=True)
@@ -77,11 +88,11 @@ def hub_start(args, out: Path, job: str):
     import shutil
 
     from offload import hub
-    from offload.config import load_runs
+    from offload.config import load_runs, part
 
     repo = hub.ensure_repo(hub.resolve_repo(args.hub_repo))
     root = out.parent
-    pats = hub.run_patterns(load_runs(args.runs), args.base_model,
+    pats = hub.run_patterns(part(load_runs(args.runs), args.part), args.base_model,
                             extra=[f"logs/{job}/*", "programs/programs.jsonl", "programs/programs_report.json"])
     if out.name != "runs":
         raise SystemExit("--hub needs --out <dir>/runs (the repo mirrors <dir>)")
@@ -107,9 +118,9 @@ def run_job(args, out: Path, logs: Path, job: str, end: float) -> None:
     procs = []
     for i in range(args.gpus):
         steps = []
-        shard = f"{i}/{args.gpus}"
+        shard = ["--shard", f"{i}/{args.gpus}"] + (["--part", args.part] if args.part else [])
         if not args.eval_only:
-            steps.append(py + [str(ROOT / "scripts" / "train.py"), "--runs", args.runs, "--shard", shard,
+            steps.append(py + [str(ROOT / "scripts" / "train.py"), "--runs", args.runs, *shard,
                                "--override", *recipe, "--out", str(out),
                                "--skip-existing", "--stop-after-hours", "{H}"])
         if not args.train_only:
@@ -121,7 +132,7 @@ def run_job(args, out: Path, logs: Path, job: str, end: float) -> None:
                 ev.append("--passk")
             if args.teacher_forced:
                 ev.append("--teacher-forced")
-            steps.append(py + [str(ROOT / "scripts" / "evaluate.py"), "--runs", args.runs, "--shard", shard,
+            steps.append(py + [str(ROOT / "scripts" / "evaluate.py"), "--runs", args.runs, *shard,
                                "--runs-dir", str(out)] + ev)
             for bm in args.base_model[i::args.gpus]:
                 steps.append(py + [str(ROOT / "scripts" / "evaluate.py"), "--model", bm,
@@ -148,12 +159,25 @@ def run_job(args, out: Path, logs: Path, job: str, end: float) -> None:
 
     import threading
 
-    results: dict = {}
-    threads = [threading.Thread(target=lambda a=a: results.__setitem__(a[0], chain(*a))) for a in procs]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
+    def run_round() -> dict:
+        results: dict = {}
+        threads = [threading.Thread(target=lambda a=a: results.__setitem__(a[0], chain(*a))) for a in procs]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        return results
+
+    sizes = [os.path.getsize(log.name) for _, _, _, log in procs]
+    results = run_round()
+    # a recovery run waits ([defer]) while another worker still trains its B run; one more round,
+    # if time is left, trains and evaluates those now instead of in the next session
+    for _, _, _, log in procs:
+        log.flush()
+    new = b"".join(Path(log.name).read_bytes()[n:] for (_, _, _, log), n in zip(procs, sizes)).decode(errors="replace")
+    if "[deferred]" in new and (end - time.time()) / 3600 > 0.25:
+        print("[job] second round for runs that waited for their B adapters", flush=True)
+        results = run_round()
     print(f"[job] worker exit codes: {results}; logs in {logs}")
     subprocess.run(py + [str(ROOT / "scripts" / "analyze.py"), "--runs-dir", str(out), "--out",
                          str(out.parent / "results" / job)], check=False)

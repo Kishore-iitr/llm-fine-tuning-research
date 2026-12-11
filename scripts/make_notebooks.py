@@ -94,14 +94,14 @@ LOGGED = '''def run_logged(args, log, env=None):
 
 STATUS = '''# Progress: which runs of this list are trained and have an evaluation summary.
 from pathlib import Path
-from offload.config import load_runs
+from offload.config import load_runs, part
 R, n_t, n_e = Path(WORK) / "runs", 0, 0
-rl = load_runs(RUNS)
+rl = part(load_runs(RUNS), PART)  # this account's part
 for r in rl:
     t, e = (R / r.name / "run.json").exists(), (R / r.name / "eval" / "summary.json").exists()
     n_t, n_e = n_t + t, n_e + e
     print(f"{'trained' if t else '-------'}  {'evaluated' if e else '---------'}  {r.name}")
-print(f"\\n{n_t}/{len(rl)} trained, {n_e}/{len(rl)} with an evaluation summary")
+print(f"\\npart {PART}: {n_t}/{len(rl)} trained, {n_e}/{len(rl)} with an evaluation summary")
 print("Not all done? Run this notebook again; it continues from the Hugging Face repo.")'''
 
 LOGS = '''# Last lines of each worker's log (all logs: WORK/logs/ and the Hub repo's logs/)
@@ -128,10 +128,18 @@ def settings(colab: str = "T4 GPU (free) or L4 / A100 GPU (Pro)", kaggle: str = 
     return SETTINGS.format(colab=colab, kaggle=kaggle)
 
 
+PART_MD = """**One account or two?** With one account leave `PART = "1/1"`. To share this job between two
+accounts (or Kaggle + Colab) at the same time, run this notebook in both: `PART = "1/2"` in one and
+`PART = "2/2"` in the other. Each part trains and evaluates a different half of the runs, so they never
+overlap, and each one resumes on its own. Keep the same `PART` in every rerun of that account."""
+
+
 def job(runs: str, flags: str) -> list[dict]:
-    return [code(f'RUNS = "{runs}"\n'
-                 f'!{{sys.executable}} -I -X utf8 scripts/kaggle_job.py --runs {{RUNS}} --out {{WORK}}/runs '
-                 f'--hours {{HOURS}} --hub {flags}'),
+    return [md(PART_MD),
+            code(f'RUNS = "{runs}"\n'
+                 'PART = "1/1"  # two accounts: "1/2" in one, "2/2" in the other\n'
+                 f'!{{sys.executable}} -I -X utf8 scripts/kaggle_job.py --runs {{RUNS}} --part {{PART}} '
+                 f'--out {{WORK}}/runs --hours {{HOURS}} --hub {flags}'),
             code(LOGS), code(STATUS)]
 
 
@@ -218,7 +226,7 @@ jobs never train them again. Then decide the gate on your machine (README sectio
 
 Qwen2.5-1.5B: A/B/B'/C on GSM8K and A/B/B' on ArithChain, 3 seeds, plus recovery from B (n = 16...1024).
 Pilot runs are not retrained; they only get what the pilot left out (pass@k for seed 0, teacher forcing).
-Recovery runs wait (`[defer]`) until their B adapters exist. **Rerun until the status cell shows 33/33.**"""),
+Recovery runs wait (`[defer]`) until their B adapters exist. **Rerun until the status cell shows all runs done (33/33 with one account; about half each with two).**"""),
         setup(), *job("configs/runs/core.yaml", "--passk --teacher-forced --base-model qwen2.5-1.5b"),
     ]
     mech_runs = [f"runs/qwen2.5-1.5b__arithchain__{c}__s0/*" for c in ("A", "B", "Bp")]
@@ -273,7 +281,7 @@ print("".join(open(f"{WORK}/logs/mech/recovery_ckpts.log", encoding="utf-8").rea
     ]
     nb["05_mixtures_native"] = [
         md("# Job 5: mixtures M-1/5/25/50 + native <tool_call> format, 3 seeds (~46 T4-hours: run it several "
-           "times)\n\n" + settings() + "\n\nRerun until the status cell shows 21/21."),
+           "times)\n\n" + settings() + "\n\nRerun until the status cell shows all runs done (21/21 with one account)."),
         setup(), *job("configs/runs/extras.yaml", ""),
     ]
     nb["06_second_family"] = [
@@ -282,12 +290,12 @@ print("".join(open(f"{WORK}/logs/mech/recovery_ckpts.log", encoding="utf-8").rea
 
 `meta-llama/Llama-3.2-1B-Instruct` is gated: accept its licence on huggingface.co with the account whose token
 is in `HF_TOKEN`, or set the model path in `configs/models/llama3.2-1b.yaml` to the ungated mirror
-`unsloth/Llama-3.2-1B-Instruct` and push that change to GitHub. Rerun until the status cell shows 36/36."""),
+`unsloth/Llama-3.2-1B-Instruct` and push that change to GitHub. Rerun until the status cell shows all runs done (36/36 with one account)."""),
         setup(), *job("configs/runs/family2.yaml", "--base-model llama3.2-1b smollm2-1.7b"),
     ]
     nb["07_scale_3b"] = [
         md("# Job 7 (optional): Qwen2.5-3B scale check, A/B/B' on GSM8K, 3 seeds (~34 T4-hours)\n\n"
-           + settings() + "\n\nRerun until the status cell shows 9/9."),
+           + settings() + "\n\nRerun until the status cell shows all runs done (9/9 with one account)."),
         setup(), *job("configs/runs/scale.yaml", "--base-model qwen2.5-3b"),
     ]
     nb["08_report"] = [
@@ -344,6 +352,10 @@ bigger micro-batch. "T4-hours" below are hours on one T4; Kaggle's T4 x2 halves 
 | # | notebook | open in Colab | time |
 |---|---|---|---|
 """ + "".join(f"| {i} | {n} | [open]({COLAB}{n}.ipynb) | {t} |\n" for i, (n, t) in enumerate(TABLE, 1)) + """
+**Two accounts (or Kaggle + Colab) at once:** in notebooks 2, 3, 5, 6 and 7 set `PART = "1/2"` in one place
+and `PART = "2/2"` in the other; each does a different half of the runs (KAGGLE.md, "Two sessions at once").
+Notebooks 1 and 4 run in one place only.
+
 Jobs 1-4 are the core result set. Read Job 1's check lines before Job 2.
 After Job 2, decide the pilot gate on your machine:
 `python3 -X utf8 scripts/hub_sync.py pull --runs configs/runs/pilot.yaml --base-model qwen2.5-1.5b`,

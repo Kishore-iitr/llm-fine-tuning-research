@@ -127,3 +127,48 @@ def shard(runs: list, spec: str | None) -> list:
     if not 0 <= i < n:
         raise ValueError(f"bad shard {spec}")
     return runs[i::n]
+
+
+# Rough relative GPU cost of one run, used only to balance --part splits.
+RUN_COST = {"C": 1.5, "recovery": 0.25}
+
+
+def run_cost(run) -> float:
+    cost = RUN_COST.get(run.condition, 1.0)
+    return cost * (2.0 if "3b" in run.model.lower() else 1.0)
+
+
+def split_parts(runs: list, n: int) -> list[list]:
+    """Split a run list into ``n`` parts for ``n`` separate sessions (e.g. two Kaggle accounts).
+    Deterministic (it depends on the list alone, never on what is finished), every run in exactly
+    one part, a recovery run in the same part as the B run whose adapter it starts from, and the
+    parts balanced by ``run_cost`` (largest group first onto the least-loaded part).  Each part
+    keeps the list's order."""
+    if n < 1:
+        raise ValueError("need at least one part")
+    index = {r.name: i for i, r in enumerate(runs)}
+    owner: dict[int, int] = {}
+    for i, r in enumerate(runs):
+        parent = r.init_adapter.split("/")[1] if r.init_adapter and r.init_adapter.startswith("runs/") else None
+        owner[i] = owner[index[parent]] if parent in index and index[parent] < i else i
+    groups: dict[int, list[int]] = {}
+    for i in range(len(runs)):
+        groups.setdefault(owner[i], []).append(i)
+    load = [0.0] * n
+    part_of: dict[int, int] = {}
+    for root in sorted(groups, key=lambda g: (-sum(run_cost(runs[i]) for i in groups[g]), g)):
+        k = min(range(n), key=lambda j: (load[j], j))
+        load[k] += sum(run_cost(runs[i]) for i in groups[root])
+        for i in groups[root]:
+            part_of[i] = k
+    return [[r for i, r in enumerate(runs) if part_of[i] == k] for k in range(n)]
+
+
+def part(runs: list, spec: str | None) -> list:
+    """``"k/n"`` (1-based): part k of ``split_parts(runs, n)``; None or "1/1": all runs."""
+    if not spec:
+        return runs
+    k, n = (int(x) for x in spec.split("/"))
+    if not 1 <= k <= n:
+        raise ValueError(f"bad part {spec}: use k/n with 1 <= k <= n")
+    return split_parts(runs, n)[k - 1]

@@ -80,6 +80,16 @@ The repo mirrors `/kaggle/working` (`offload/hub.py`):
 * Every result file is written atomically (temporary file, then rename), so neither a crash nor an upload ever sees half a file.
 * `python3 -X utf8 scripts/hub_sync.py status` (on your machine, after `hf auth login`) lists finished runs, resumable checkpoints and complete evaluations.
 
+## Two sessions at once (two accounts, or Kaggle + Colab)
+
+Every run-list notebook (2, 3, 5, 6, 7) has `PART = "1/1"` in its job cell. To finish a job about twice as fast, run the same notebook in two places at the same time with `PART = "1/2"` in one and `PART = "2/2"` in the other (`kaggle_job.py --part`, `offload.config.split_parts`):
+
+* the split depends on the run list alone, so both sessions agree on it; every run is in exactly one part, the parts are balanced by rough cost, and each recovery run is in the same part as the B run it starts from;
+* each part pulls only its own runs, writes its own logs (`logs/core_part1of2/`, …) and results, and resumes on its own: rerun each account's notebook with the same `PART` until its status cell shows its part done;
+* the base model is evaluated by part 1 only;
+* both sessions push to the same Hugging Face repo, so both must use a token of the **same Hugging Face account** (`HF_TOKEN`). For a collaborator's Kaggle account, create a fine-grained token with write access to just the `offload-study` repo;
+* notebooks 1 and 4 are not split: run each in one place only. Never run the same part in two places at once, and do not start a job that needs another job's results (4 needs 3) before both parts of that job are done.
+
 ## Kaggle notebook settings (every job)
 
 * Accelerator: **GPU T4 ×2** (notebook 8: none). Internet: **on**. Secret: **HF_TOKEN**.

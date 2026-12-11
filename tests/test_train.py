@@ -144,3 +144,58 @@ def test_gpu_recipe_is_fp16_everywhere_with_the_same_effective_batch():
         assert 64 % t["per_device_batch"] == 0
         seen.add(t["per_device_batch"])
     assert seen == {2, 4, 8}
+
+
+def test_parts_split_a_job_across_sessions_without_overlap():
+    from offload.config import load_runs, part, run_cost, split_parts
+
+    for name in ("pilot", "core", "extras", "family2", "scale"):
+        runs = load_runs(f"configs/runs/{name}.yaml")
+        for n in (1, 2, 3):
+            ps = split_parts(runs, n)
+            got = [r.name for p in ps for r in p]
+            assert sorted(got) == sorted(r.name for r in runs) and len(set(got)) == len(runs)
+            costs = [sum(map(run_cost, p)) for p in ps]
+            assert max(costs) - min(costs) <= 2.0
+            for p in ps:  # a recovery run sits with the B run it starts from, after it
+                names = [r.name for r in p]
+                for r in p:
+                    if r.init_adapter:
+                        parent = r.init_adapter.split("/")[1]
+                        assert parent in names and names.index(parent) < names.index(r.name)
+        assert [r.name for r in part(runs, "2/2")] == [r.name for r in split_parts(runs, 2)[1]]
+        assert part(runs, None) == runs
+
+
+def test_job_runner_passes_the_part_and_reruns_deferred_recovery(tmp_path, monkeypatch):
+    import sys
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    sys.modules.pop("kaggle_job", None)
+    import kaggle_job
+
+    import offload.hardware
+
+    calls = []
+
+    def fake_run(cmd, env=None, stdout=None, stderr=None, check=False):
+        calls.append(cmd)
+        if stdout is not None and "train.py" in cmd[4] and sum("train.py" in c[4] for c in calls) <= 2:
+            stdout.write("[deferred] 1 recovery runs wait for their B adapters\n")
+            stdout.flush()
+        return type("R", (), {"returncode": 0})()
+
+    monkeypatch.setattr(kaggle_job.subprocess, "run", fake_run)
+    monkeypatch.setattr(offload.hardware, "nvidia_gpus",
+                        lambda: [{"index": str(i), "name": "Tesla T4", "memory_mib": 15360, "compute_cap": 7.5}
+                                 for i in range(2)])
+    monkeypatch.setattr("sys.argv", ["kaggle_job.py", "--runs", "configs/runs/core.yaml", "--out",
+                                     str(tmp_path / "runs"), "--part", "2/2", "--base-model", "qwen2.5-1.5b"])
+    kaggle_job.main()
+    work = [c for c in calls if "train.py" in c[4] or "evaluate.py" in c[4]]
+    assert work and all(c[c.index("--part") + 1] == "2/2" for c in work)
+    assert not any("--model" in c for c in work)                       # base models: part 1 only
+    assert sum("train.py" in c[4] for c in work) == 4                   # 2 workers x 2 rounds
+    assert all(c[c.index("--dtype") + 1] == "float16" for c in work if "evaluate.py" in c[4])
+    assert (tmp_path / "logs" / "core_part2of2" / "worker1.log").exists()
