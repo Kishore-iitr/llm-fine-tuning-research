@@ -1,0 +1,17 @@
+{
+  "endpoint": "https://qlever.cs.uni-freiburg.de/api/wikidata",
+  "source": "Wikidata via QLever",
+  "licence": "CC0 1.0 (Wikidata)",
+  "per_country": 40,
+  "min_sitelinks": 25,
+  "queries": {
+    "countries": "SELECT ?c ?cLabel (GROUP_CONCAT(DISTINCT ?alt; separator=\"|\") AS ?alts) WHERE {\n  ?c wdt:P31 wd:Q3624078 . FILTER NOT EXISTS { ?c wdt:P576 ?end }\n  ?c rdfs:label ?cLabel . FILTER(LANG(?cLabel) = \"en\")\n  OPTIONAL { ?c skos:altLabel ?alt . FILTER(LANG(?alt) = \"en\") } } GROUP BY ?c ?cLabel",
+    "relation capital": "SELECT ?c ?v ?vLabel (GROUP_CONCAT(DISTINCT ?alt; separator=\"|\") AS ?alts) WHERE {\n  ?c wdt:P31 wd:Q3624078 . FILTER NOT EXISTS { ?c wdt:P576 ?end }\n  ?c p:P36 ?st . ?st ps:P36 ?v . FILTER NOT EXISTS { ?st pq:P582 ?stEnd }\n  FILTER NOT EXISTS { ?st wikibase:rank wikibase:DeprecatedRank }\n  ?v rdfs:label ?vLabel . FILTER(LANG(?vLabel) = \"en\")\n  OPTIONAL { ?v skos:altLabel ?alt . FILTER(LANG(?alt) = \"en\") } } GROUP BY ?c ?v ?vLabel",
+    "relation currency": "SELECT ?c ?v ?vLabel (GROUP_CONCAT(DISTINCT ?alt; separator=\"|\") AS ?alts) WHERE {\n  ?c wdt:P31 wd:Q3624078 . FILTER NOT EXISTS { ?c wdt:P576 ?end }\n  ?c p:P38 ?st . ?st ps:P38 ?v . FILTER NOT EXISTS { ?st pq:P582 ?stEnd }\n  FILTER NOT EXISTS { ?st wikibase:rank wikibase:DeprecatedRank }\n  ?v rdfs:label ?vLabel . FILTER(LANG(?vLabel) = \"en\")\n  OPTIONAL { ?v skos:altLabel ?alt . FILTER(LANG(?alt) = \"en\") } } GROUP BY ?c ?v ?vLabel",
+    "relation calling code": "SELECT ?c ?v WHERE {\n  ?c wdt:P31 wd:Q3624078 . FILTER NOT EXISTS { ?c wdt:P576 ?end }\n  ?c p:P474 ?st . ?st ps:P474 ?v . FILTER NOT EXISTS { ?st pq:P582 ?stEnd }\n  FILTER NOT EXISTS { ?st wikibase:rank wikibase:DeprecatedRank } }",
+    "relation continent": "SELECT ?c ?v ?vLabel (GROUP_CONCAT(DISTINCT ?alt; separator=\"|\") AS ?alts) WHERE {\n  ?c wdt:P31 wd:Q3624078 . FILTER NOT EXISTS { ?c wdt:P576 ?end }\n  ?c p:P30 ?st . ?st ps:P30 ?v . FILTER NOT EXISTS { ?st pq:P582 ?stEnd }\n  FILTER NOT EXISTS { ?st wikibase:rank wikibase:DeprecatedRank }\n  ?v rdfs:label ?vLabel . FILTER(LANG(?vLabel) = \"en\")\n  OPTIONAL { ?v skos:altLabel ?alt . FILTER(LANG(?alt) = \"en\") } } GROUP BY ?c ?v ?vLabel",
+    "relation top-level domain": "SELECT ?c ?v ?vLabel (GROUP_CONCAT(DISTINCT ?alt; separator=\"|\") AS ?alts) WHERE {\n  ?c wdt:P31 wd:Q3624078 . FILTER NOT EXISTS { ?c wdt:P576 ?end }\n  ?c p:P78 ?st . ?st ps:P78 ?v . FILTER NOT EXISTS { ?st pq:P582 ?stEnd }\n  FILTER NOT EXISTS { ?st wikibase:rank wikibase:DeprecatedRank }\n  ?v rdfs:label ?vLabel . FILTER(LANG(?vLabel) = \"en\")\n  OPTIONAL { ?v skos:altLabel ?alt . FILTER(LANG(?alt) = \"en\") } } GROUP BY ?c ?v ?vLabel",
+    "people": "SELECT ?p ?pLabel ?sl ?c (GROUP_CONCAT(DISTINCT ?alt; separator=\"|\") AS ?alts) WHERE {\n  ?p wikibase:sitelinks ?sl . FILTER(?sl >= 25)\n  ?p wdt:P31 wd:Q5 . ?p wdt:P19 ?place . ?place p:P17 ?st . ?st ps:P17 ?c . ?c wdt:P31 wd:Q3624078 .\n  FILTER NOT EXISTS { ?st pq:P582 ?stEnd } FILTER NOT EXISTS { ?c wdt:P576 ?cEnd }\n  ?p rdfs:label ?pLabel . FILTER(LANG(?pLabel) = \"en\")\n  OPTIONAL { ?p skos:altLabel ?alt . FILTER(LANG(?alt) = \"en\") } } GROUP BY ?p ?pLabel ?sl ?c"
+  },
+  "downloaded": "2026-12-12 10:48 UTC"
+}

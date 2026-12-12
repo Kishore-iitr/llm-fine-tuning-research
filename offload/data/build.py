@@ -100,6 +100,10 @@ def training_examples(
 ) -> list[dict]:
     """Examples for (dataset, condition).  ``condition`` is A, B, Bp, C, M-1/M-5/M-25/M-50,
     nA/nB/nBp (native format), or ``recovery`` (A format on the held-out recovery slice)."""
+    if dataset == "lookup":  # the second-skill arm (offload/lookup): A, B and B' only
+        from offload.lookup.data import training_examples as lookup_examples
+
+        return lookup_examples(condition, data_dir, split=split, limit=limit)
     pool = load_pool(dataset, data_dir)
     if condition == "recovery":
         ids = split_ids(dataset, "recovery", data_dir, pool, False)

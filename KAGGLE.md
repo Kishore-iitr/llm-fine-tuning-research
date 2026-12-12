@@ -82,12 +82,13 @@ The repo mirrors `/kaggle/working` (`offload/hub.py`):
 
 ## Two sessions at once (two accounts, or Kaggle + Colab)
 
-Every run-list notebook (2, 3, 5, 6, 7) has `PART = "1/1"` in its job cell. To finish a job about twice as fast, run the same notebook in two places at the same time with `PART = "1/2"` in one and `PART = "2/2"` in the other (`kaggle_job.py --part`, `offload.config.split_parts`):
+Every run-list notebook (2, 3, 5, 6, 7, 9) has `PART = "1/1"` in its job cell. To finish a job about twice as fast, run the same notebook in two places at the same time with `PART = "1/2"` in one and `PART = "2/2"` in the other (`kaggle_job.py --part`, `offload.config.split_parts`):
 
 * the split depends on the run list alone, so both sessions agree on it; every run is in exactly one part, the parts are balanced by rough cost, and each recovery run is in the same part as the B run it starts from;
 * each part pulls only its own runs, writes its own logs (`logs/core_part1of2/`, …) and results, and resumes on its own: rerun each account's notebook with the same `PART` until its status cell shows its part done;
 * the base model is evaluated by part 1 only;
 * both sessions push to the same Hugging Face repo, so both must use a token of the **same Hugging Face account** (`HF_TOKEN`). For a collaborator's Kaggle account, create a fine-grained token with write access to just the `offload-study` repo;
+* notebook 9's Step 1 (the lookup filter) runs in part 1 only: start part `2/2` after part `1/2` has printed its filter report, so both parts use the same splits;
 * notebooks 1 and 4 are not split: run each in one place only. Never run the same part in two places at once, and do not start a job that needs another job's results (4 needs 3) before both parts of that job are done.
 
 ## Kaggle notebook settings (every job)
@@ -176,7 +177,8 @@ These come from `scripts/estimate_gpu_hours.py`. Rerun it with your measured thr
 | Llama-3.2-1B + SmolLM2-1.7B, GSM8K + ArithChain × 3 seeds | 36 | 36 | 72 |
 | Full fine-tuning control | 3 | – | – (does not fit a T4) |
 | **Main grid without full FT** (`main.yaml` minus 3 runs, + C + base + mech) | 90 | **≈ 91** | **≈ 181** |
-| Qwen2.5-3B scale check | 9 | 17 | 35 |
+| Lookup arm (`lookup.yaml`): Qwen 1.5B A/B/B′ × 3 seeds, D1–D5 + filter (once) | 9 | 2.5 + 0.2 | 5 + 0.3 |
+| Qwen2.5-3B scale check (first to drop) | 9 | 17 | 35 |
 
 Before the four cuts (ArithChain 5,000 training problems, 400 test problems per band, pass@k on seed 0, the faster T4 recipe), the core total was about 55 / 110 and the main grid about 170 / 340.
 
@@ -192,13 +194,34 @@ The weekly quota resets about six more times before mid-January, so at most abou
   * the 3B scale check on top of that (≈ 108 h).
 * **Does not fit:** the full-fine-tuning control (memory, not time).
 
-Order the jobs so that the most important results come first: core, then mixtures and native, then the second family, then 3B.
+Order the jobs so that the most important results come first: core, then mixtures and native, then the lookup arm (notebook 9), then the second family, then 3B. **The 3B scale check is the first thing to drop** if time runs short.
 
 **If throughput turns out slow:**
 
 * evaluate GSM-Hard and MATH-500 under D1 and D4 only;
 * drop the ArithChain test to 200 per band (`eval.test_size`);
 * rent one larger GPU (an A100 or H100) for the second family; it also fits the full-FT control.
+
+## The lookup arm (second skill) — `09_lookup`
+
+A generality check: the same A / B / B′ contrast with a lookup tool instead of a calculator, on two-hop factual questions ("What is the capital of the country where Frida Kahlo was born?"). Code in `offload/lookup/`, data in `data/processed/lookup/`.
+
+* **Data:** Wikidata (CC0), fetched through the QLever SPARQL mirror by `scripts/build_lookup.py download` and `candidates`: 196 sovereign states, five country relations (capital, currency, calling code, continent, top-level domain) and the 40 most-linked people born in each country. That gives 23,782 candidate questions about 5,274 people. `source.json` records the queries and the date.
+* **Step 1, the known-facts filter (once):** the base Qwen2.5-1.5B answers every hop closed-book (greedy, a short neutral prompt, alias-aware matching). A question is kept only if both of its hops are right. The splits are entity-disjoint: whole countries go to test, so no test person or country is in train or val. There are 500 test questions (at most 20 per country), about 300 for val, and up to 5,000 for train. The results go to the Hub's `lookup/` folder (`filter_report.json`, `filter_answers.jsonl`).
+* **Step 2:** `kaggle_job.py --runs configs/runs/lookup.yaml --test-sets lookup --base-model qwen2.5-1.5b`. There is no pass@k and no teacher forcing. Results go to `runs/<run>/eval_lookup/`, beside the arithmetic `eval/`, so nothing of the main study is overwritten.
+* **Deployments:**
+  * D1: answered from the table (an unknown key gives `not found`);
+  * D2: silent removal;
+  * D3: the lookup arm's own no-tools prompt;
+  * D4: strings starting `<lookup` are banned;
+  * D5: 20% of results are replaced by another value of the same relation.
+* **Metrics:**
+  * no-tool answer accuracy (alias-aware);
+  * phantom-lookup rate;
+  * phantom-lookup accuracy (an invented value is scored against the true value of the key the model itself wrote);
+  * silent overrides under D5;
+  * D4 leaks.
+* **Analysis:** `analyze.py` adds the lookup family (A–B, B–B′, A–B′ with Holm) as its own section.
 
 ## Bringing results back
 

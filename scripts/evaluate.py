@@ -61,7 +61,8 @@ def main() -> None:
     ap.add_argument("--model", help="model config name, for the base model")
     ap.add_argument("--checkpoint", help="evaluate adapters/<checkpoint> (e.g. step48) instead of model/")
     ap.add_argument("--backend", default="hf", choices=["hf", "vllm"])
-    ap.add_argument("--test-sets", nargs="+", default=["gsm8k"], choices=list(TEST_SETS))
+    ap.add_argument("--test-sets", nargs="+", default=["gsm8k"], choices=list(TEST_SETS) + ["lookup"],
+                    help="lookup: the lookup arm's test set, on its own (results in eval_lookup/)")
     ap.add_argument("--deployments", nargs="+", default=["D1", "D2", "D3", "D4", "D5"])
     ap.add_argument("--limit", type=int)
     ap.add_argument("--passk", action="store_true")
@@ -91,6 +92,9 @@ def main() -> None:
 
     base = load_base()
     ev = base["eval"]
+    lookup = "lookup" in args.test_sets
+    if lookup and args.test_sets != ["lookup"]:
+        raise SystemExit("--test-sets lookup cannot be combined with the arithmetic test sets")
     targets = []
     if args.runs:
         for r in shard(part(load_runs(args.runs), args.part), args.shard):
@@ -114,6 +118,11 @@ def main() -> None:
     passk_seeds = None if args.passk_all_seeds else ev.get("passk_seeds")
     test_size = None if args.full_test_sets else ev.get("test_size")
     tf = ("A", "B") if args.teacher_forced else ()
+    if lookup:  # the lookup arm: its own results folder, no pass@k, no teacher forcing
+        from offload.lookup.evaluate import lookup_out
+
+        targets = [(c, m, a, lookup_out(o), sd) for c, m, a, o, sd in targets]
+        passk, tf = None, ()
     for condition, model_path, adapter, out, seed in targets:
         run_passk = passk if passk and passk_applies(seed, passk_seeds) else None
         if args.skip_existing and eval_is_complete(out / "summary.json", args.test_sets, args.deployments,
@@ -142,11 +151,19 @@ def main() -> None:
         program = condition == "C"
         limits = Limits(max_calls=ev["max_calls"],
                         max_new_tokens=ev["max_new_tokens_program"] if program else ev["max_new_tokens"])
-        summary = evaluate(backend, out, ROOT / base.get("data_dir", "data"), condition=condition,
-                           test_sets=args.test_sets, deployments=args.deployments, limit=args.limit, passk=run_passk,
-                           teacher_forced=tf, limits=limits,
-                           corrupt_prob=ev["corrupt_prob"], seed=args.seed, resume=not args.no_resume,
-                           deadline=deadline, test_size=test_size)
+        if lookup:
+            from offload.lookup.evaluate import evaluate_lookup
+
+            summary = evaluate_lookup(backend, out, ROOT / base.get("data_dir", "data"), condition=condition,
+                                      deployments=args.deployments, limit=args.limit, max_calls=ev["max_calls"],
+                                      corrupt_prob=ev["corrupt_prob"], seed=args.seed, resume=not args.no_resume,
+                                      deadline=deadline)
+        else:
+            summary = evaluate(backend, out, ROOT / base.get("data_dir", "data"), condition=condition,
+                               test_sets=args.test_sets, deployments=args.deployments, limit=args.limit,
+                               passk=run_passk, teacher_forced=tf, limits=limits,
+                               corrupt_prob=ev["corrupt_prob"], seed=args.seed, resume=not args.no_resume,
+                               deadline=deadline, test_size=test_size)
         print(f"[eval] {out}" + ("  (incomplete: time budget; rerun to continue)" if summary.get("incomplete") else ""))
         print_summary(summary)
         del backend

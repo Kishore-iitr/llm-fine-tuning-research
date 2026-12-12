@@ -316,16 +316,70 @@ F = f"{WORK}/results/final"
 print(hub.HubSync(repo, WORK, include=("results",)).push(settle=0), "files pushed")'''),
         code('print(open(f"{WORK}/results/final/report/mech.md", encoding="utf-8").read())'),
     ]
+    nb["09_lookup"] = [
+        md("# Job 9: lookup arm (second skill), A/B/B' with a lookup tool on two-hop factual questions, "
+           f"3 seeds ({LOOKUP_HOURS} T4-hours)\n\n" + settings() + """
+
+A generality check of the main result with a second tool (offload/lookup). **Step 1** runs once, in one place:
+the known-facts filter asks the base Qwen2.5-1.5B each hop closed-book and keeps the questions it knows
+(about 10 minutes), then pushes `lookup/` (splits and `filter_report.json`) to the Hub; every later session,
+and a second account, uses those same splits. **Step 2** trains and evaluates the 9 runs under D1-D5 (results
+in `runs/<run>/eval_lookup/`). With two accounts, run part `1/2` first until Step 1 has printed its report,
+then start part `2/2`. Rerun until the status cell shows 9/9 (with one account)."""),
+        setup(),
+        code(LOOKUP_DATA),
+        code(LOOKUP_JOB),
+        code(LOGS),
+        code(LOOKUP_STATUS),
+    ]
     return nb
 
+
+LOOKUP_DATA = '''# Step 1: the known-facts filter (once; later sessions pull its result from the Hub)
+PART = "1/1"  # two accounts: "1/2" in one, "2/2" in the other (start "2/2" after part 1 has done this step)
+from pathlib import Path
+from offload import hub
+repo = hub.ensure_repo(hub.resolve_repo())
+L = Path(WORK) / "lookup"
+hub.pull(repo, WORK, ["lookup/*"])
+if not (L / "test.jsonl").exists():
+    if PART not in ("1/1", "1/2"):
+        raise SystemExit("run part 1/2 first: it builds the lookup splits that both parts must share")
+    L.mkdir(parents=True, exist_ok=True)
+    for f in ("candidates.jsonl", "facts.jsonl", "candidates_report.json", "source.json"):
+        shutil.copy2(f"data/processed/lookup/{f}", L / f)
+    subprocess.run(PY + ["scripts/build_lookup.py", "filter", "--backend", "vllm", "--dir", str(L)], check=True)
+    print(hub.HubSync(repo, WORK, include=("lookup",)).push(settle=0), "files pushed to", repo)
+for f in ("train.jsonl", "val.jsonl", "test.jsonl", "facts.jsonl", "filter_report.json"):
+    shutil.copy2(L / f, f"data/processed/lookup/{f}")
+rep = json.load(open(L / "filter_report.json", encoding="utf-8"))
+print(json.dumps({"filter": rep["filter"], "splits": rep["splits"]}, indent=1))'''
+
+LOOKUP_JOB = '''# Step 2: train and evaluate the 9 lookup runs (and the base model) under D1-D5; resumes from the Hub
+RUNS = "configs/runs/lookup.yaml"
+!{sys.executable} -I -X utf8 scripts/kaggle_job.py --runs {RUNS} --part {PART} --out {WORK}/runs --hours {HOURS} --hub --test-sets lookup --base-model qwen2.5-1.5b'''
+
+LOOKUP_STATUS = '''# Progress: which lookup runs are trained and have a lookup evaluation summary.
+from offload.config import load_runs, part
+R, n_t, n_e = Path(WORK) / "runs", 0, 0
+rl = part(load_runs(RUNS), PART)  # this account's part
+for r in rl:
+    t, e = (R / r.name / "run.json").exists(), (R / r.name / "eval_lookup" / "summary.json").exists()
+    n_t, n_e = n_t + t, n_e + e
+    print(f"{'trained' if t else '-------'}  {'evaluated' if e else '---------'}  {r.name}")
+print(f"\\npart {PART}: {n_t}/{len(rl)} trained, {n_e}/{len(rl)} with a lookup evaluation summary")
+print("Not all done? Run this notebook again; it continues from the Hugging Face repo.")'''
+
+LOOKUP_HOURS = "~5-10"
 
 TABLE = [("01_programs_and_checks", "once (~2-3 h on T4 x2; ~4-5 h on one T4)"),
          ("02_pilot", "~10 T4-hours"),
          ("03_core", "~44 T4-hours: rerun until 33/33"),
          ("04_recovery_and_mech", "~5-10 T4-hours, after 03 is complete"),
          ("05_mixtures_native", "~46 T4-hours: rerun until 21/21"),
+         ("09_lookup", "~5-10 T4-hours (+ ~15 min once for the filter): rerun until 9/9"),
          ("06_second_family", "~72 T4-hours: rerun until 36/36"),
-         ("07_scale_3b", "optional, ~34 T4-hours: rerun until 9/9"),
+         ("07_scale_3b", "optional, ~34 T4-hours: rerun until 9/9; the first thing to drop if time runs short"),
          ("08_report", "CPU, minutes; any time")]
 
 README = """# Notebooks: what to run, in order (Google Colab, Kaggle, or any Linux GPU machine)
@@ -352,8 +406,12 @@ bigger micro-batch. "T4-hours" below are hours on one T4; Kaggle's T4 x2 halves 
 | # | notebook | open in Colab | time |
 |---|---|---|---|
 """ + "".join(f"| {i} | {n} | [open]({COLAB}{n}.ipynb) | {t} |\n" for i, (n, t) in enumerate(TABLE, 1)) + """
-**Two accounts (or Kaggle + Colab) at once:** in notebooks 2, 3, 5, 6 and 7 set `PART = "1/2"` in one place
+Run them in the table's order: core (1-4), mixtures/native (5), the lookup arm (9), the second family (6),
+then the optional 3B scale check (7), which is the first thing to drop if time runs short.
+
+**Two accounts (or Kaggle + Colab) at once:** in notebooks 2, 3, 5, 6, 7 and 9 set `PART = "1/2"` in one place
 and `PART = "2/2"` in the other; each does a different half of the runs (KAGGLE.md, "Two sessions at once").
+In notebook 9, start part `2/2` only after part `1/2` has printed its filter report.
 Notebooks 1 and 4 run in one place only.
 
 Jobs 1-4 are the core result set. Read Job 1's check lines before Job 2.

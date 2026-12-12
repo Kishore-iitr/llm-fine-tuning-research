@@ -1,0 +1,20 @@
+{
+  "n_countries": 196,
+  "n_people_raw": 5298,
+  "n_people": 5274,
+  "n_questions": 23782,
+  "questions_per_relation": {
+    "calling code": 5203,
+    "continent": 4479,
+    "top-level domain": 4327,
+    "capital": 5019,
+    "currency": 4754
+  },
+  "ambiguous_country_relations_dropped": {
+    "capital": 9,
+    "currency": 22,
+    "calling code": 4,
+    "continent": 31,
+    "top-level domain": 25
+  }
+}

@@ -56,6 +56,16 @@ def mean_lengths(tok, base) -> dict:
     for name, f in [("gsm8k", "gsm8k/test.jsonl"), ("arithchain", "arithchain/test_d4.jsonl")]:
         rows = [r for r in read_jsonl(ROOT / "data" / "processed" / f) if r.get("segments")]
         gen[name] = st.mean(len(tok(render_problem(r, "B").text)["input_ids"]) for r in rows[:500])
+    lk = ROOT / "data" / "processed" / "lookup" / "candidates.jsonl"
+    if lk.exists():  # the lookup arm (configs/runs/lookup.yaml): lengths from the candidate questions
+        from offload.lookup.data import LOOKUP_PROMPT, render
+
+        rows = read_jsonl(lk)[:800]
+        for fmt in ("A", "B"):
+            ex = [{"system": LOOKUP_PROMPT, "user": q["question"], "assistant": render(q, fmt)[0],
+                   "runtime_spans": [list(x) for x in render(q, fmt)[1]], "mask_runtime": False} for q in rows]
+            out[("lookup", fmt)] = (5000, st.mean(len(tokenize_example(tok, e, check=False)) for e in ex))
+        gen["lookup"] = st.mean(len(tok(render(q, "B")[0])["input_ids"]) for q in rows)
     out["gen"] = gen
     return out
 
@@ -75,6 +85,8 @@ def train_tokens(run, base, L) -> float:
 
 def eval_tokens(run, L, base, passk: bool = True) -> float:
     g, ev = L["gen"], base["eval"]
+    if run.dataset == "lookup":  # 500 test questions x D1-D5, no pass@k
+        return 5 * 500 * g["lookup"] * GEN_SLACK
     if run.condition == "recovery":  # GSM8K, D2-D4, final adapter + 2 intermediate ones
         return 3 * 3 * TEST["gsm8k"] * g["gsm8k"] * GEN_SLACK
     n = {ts: test_set_size(ts, ev.get("test_size")) or TEST[ts] for ts in ("gsm8k", "gsm_hard", "math500")}

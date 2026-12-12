@@ -29,11 +29,19 @@ def main() -> None:
     ap.add_argument("--resamples", type=int, default=10_000)
     ap.add_argument("--out", default=str(ROOT / "results" / "analysis"))
     args = ap.parse_args()
-    res = analyze(args.runs_dir, args.test_sets, args.deployments, n_resamples=args.resamples)
+    res = analyze(args.runs_dir, [t for t in args.test_sets if t != "lookup"] if args.test_sets else None,
+                  args.deployments, n_resamples=args.resamples)
+    md = to_markdown(res)
+    if not args.test_sets or "lookup" in args.test_sets:  # the lookup arm: its own family
+        from offload.lookup.analysis import analyze_lookup, lookup_markdown
+
+        lk = analyze_lookup(args.runs_dir, args.deployments, n_resamples=args.resamples)
+        if lk:
+            res["lookup"] = lk
+            md += "\n" + lookup_markdown(lk)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     write_json(out / "analysis.json", res)
-    md = to_markdown(res)
     (out / "analysis.md").write_text(md, encoding="utf-8")
     print(md)
     print(f"[analyze] wrote {out / 'analysis.json'} and analysis.md")

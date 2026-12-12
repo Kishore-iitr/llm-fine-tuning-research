@@ -26,12 +26,17 @@ bigger micro-batch. "T4-hours" below are hours on one T4; Kaggle's T4 x2 halves 
 | 3 | 03_core | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/03_core.ipynb) | ~44 T4-hours: rerun until 33/33 |
 | 4 | 04_recovery_and_mech | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/04_recovery_and_mech.ipynb) | ~5-10 T4-hours, after 03 is complete |
 | 5 | 05_mixtures_native | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/05_mixtures_native.ipynb) | ~46 T4-hours: rerun until 21/21 |
-| 6 | 06_second_family | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/06_second_family.ipynb) | ~72 T4-hours: rerun until 36/36 |
-| 7 | 07_scale_3b | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/07_scale_3b.ipynb) | optional, ~34 T4-hours: rerun until 9/9 |
-| 8 | 08_report | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/08_report.ipynb) | CPU, minutes; any time |
+| 6 | 09_lookup | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/09_lookup.ipynb) | ~5-10 T4-hours (+ ~15 min once for the filter): rerun until 9/9 |
+| 7 | 06_second_family | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/06_second_family.ipynb) | ~72 T4-hours: rerun until 36/36 |
+| 8 | 07_scale_3b | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/07_scale_3b.ipynb) | optional, ~34 T4-hours: rerun until 9/9; the first thing to drop if time runs short |
+| 9 | 08_report | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/08_report.ipynb) | CPU, minutes; any time |
 
-**Two accounts (or Kaggle + Colab) at once:** in notebooks 2, 3, 5, 6 and 7 set `PART = "1/2"` in one place
+Run them in the table's order: core (1-4), mixtures/native (5), the lookup arm (9), the second family (6),
+then the optional 3B scale check (7), which is the first thing to drop if time runs short.
+
+**Two accounts (or Kaggle + Colab) at once:** in notebooks 2, 3, 5, 6, 7 and 9 set `PART = "1/2"` in one place
 and `PART = "2/2"` in the other; each does a different half of the runs (KAGGLE.md, "Two sessions at once").
+In notebook 9, start part `2/2` only after part `1/2` has printed its filter report.
 Notebooks 1 and 4 run in one place only.
 
 Jobs 1-4 are the core result set. Read Job 1's check lines before Job 2.
