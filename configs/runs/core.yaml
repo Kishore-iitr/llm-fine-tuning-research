@@ -1,0 +1,20 @@
+# The part of the main grid that fits Kaggle's GPU quota before the deadline (see KAGGLE.md):
+# Qwen2.5-1.5B, A/B/B'/C on GSM8K and A/B/B' on ArithChain, 3 seeds, plus recovery from B.
+# Every run here is also in main.yaml (same names), so nothing is trained twice.
+defaults:
+  require_programs: true
+grid:
+  - models: [qwen2.5-1.5b]
+    datasets: [gsm8k]
+    conditions: [A, B, Bp, C]
+    seeds: [0, 1, 2]
+  - models: [qwen2.5-1.5b]
+    datasets: [arithchain]
+    conditions: [A, B, Bp]
+    seeds: [0, 1, 2]
+  - models: [qwen2.5-1.5b]
+    datasets: [gsm8k]
+    conditions: [recovery]
+    recovery_ns: [16, 64, 256, 1024]
+    seeds: [0, 1, 2]
+    init_adapter: "runs/{model}__{dataset}__B__s{seed}/model"

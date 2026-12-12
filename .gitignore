@@ -10,11 +10,12 @@ data/tokenizers/
 kaggle_upload/
 
 # results: they live on the Hugging Face Hub (offload/hub.py, scripts/hub_sync.py)
-runs/
-runs_smoke/
-results/
-results_fake/
-kaggle_out/
+# anchored to the repo root: an unanchored "runs/" also hid configs/runs/
+/runs/
+/runs_smoke/
+/results/
+/results_fake/
+/kaggle_out/
 
 # personal notes
 Novel ICML research idea shortlist.md

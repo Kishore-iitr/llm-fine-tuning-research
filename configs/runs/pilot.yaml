@@ -1,0 +1,12 @@
+# Pilot gate: A, B and B' on the main model, seed 0; evaluate under D1-D5.
+# Run it after the condition-C programs exist: with require_programs the pilot trains on the
+# same problems as the main grid, so these six runs are the main grid's seed-0 runs and are
+# not trained again (scripts/train.py --skip-existing).  If the programs are not ready, set
+# require_programs: false (all 4,313 training problems; the runs then cannot be reused).
+defaults:
+  model: qwen2.5-1.5b
+  require_programs: true
+grid:
+  - datasets: [gsm8k, arithchain]
+    conditions: [A, B, Bp]
+    seeds: [0]

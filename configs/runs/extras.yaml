@@ -1,0 +1,13 @@
+# Qwen2.5-1.5B on GSM8K: the mixtures (M-1/5/25/50) and the native <tool_call> format, 3 seeds.
+# The same runs as in main.yaml (same names), without the full-FT control that does not fit a T4.
+defaults:
+  require_programs: true
+grid:
+  - models: [qwen2.5-1.5b]
+    datasets: [gsm8k]
+    conditions: [M-1, M-5, M-25, M-50]
+    seeds: [0, 1, 2]
+  - models: [qwen2.5-1.5b]
+    datasets: [gsm8k]
+    conditions: [nA, nB, nBp]
+    seeds: [0, 1, 2]

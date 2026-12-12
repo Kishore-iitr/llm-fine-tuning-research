@@ -1,0 +1,8 @@
+# Optional scale check: Qwen2.5-3B, A/B/B' on GSM8K.
+defaults:
+  require_programs: true
+grid:
+  - models: [qwen2.5-3b]
+    datasets: [gsm8k]
+    conditions: [A, B, Bp]
+    seeds: [0, 1, 2]

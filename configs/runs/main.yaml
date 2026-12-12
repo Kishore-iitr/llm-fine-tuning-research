@@ -1,0 +1,38 @@
+# Main SFT grid from the proposal (the GRPO arm is postponed and not listed).
+# Every GSM8K run uses the same problems: those that also have a valid condition-C program.
+defaults:
+  require_programs: true
+grid:
+  # Qwen2.5-1.5B, GSM8K: A, B, B', C and the mixtures (24 runs)
+  - models: [qwen2.5-1.5b]
+    datasets: [gsm8k]
+    conditions: [A, B, Bp, C, M-1, M-5, M-25, M-50]
+    seeds: [0, 1, 2]
+  # Qwen2.5-1.5B, ArithChain (9)
+  - models: [qwen2.5-1.5b]
+    datasets: [arithchain]
+    conditions: [A, B, Bp]
+    seeds: [0, 1, 2]
+  # Qwen2.5-1.5B, native <tool_call> format (9)
+  - models: [qwen2.5-1.5b]
+    datasets: [gsm8k]
+    conditions: [nA, nB, nBp]
+    seeds: [0, 1, 2]
+  # Qwen2.5-1.5B, full fine-tuning control (3)
+  - models: [qwen2.5-1.5b]
+    datasets: [gsm8k]
+    conditions: [A, B, Bp]
+    seeds: [0]
+    full_ft: true
+  # Recovery from B: 16, 64, 256, 1024 held-out A-format problems (12); train the B runs first
+  - models: [qwen2.5-1.5b]
+    datasets: [gsm8k]
+    conditions: [recovery]
+    recovery_ns: [16, 64, 256, 1024]
+    seeds: [0, 1, 2]
+    init_adapter: "runs/{model}__{dataset}__B__s{seed}/model"
+  # Second family and weaker model (36)
+  - models: [llama3.2-1b, smollm2-1.7b]
+    datasets: [gsm8k, arithchain]
+    conditions: [A, B, Bp]
+    seeds: [0, 1, 2]
