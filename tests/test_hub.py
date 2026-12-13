@@ -75,6 +75,23 @@ def test_push_uploads_changed_settled_files_only(tmp_path):
     assert not any(p.endswith(".tmp") for p in api.files)
 
 
+def test_job_logs_go_up_while_still_being_written(tmp_path):
+    api = FakeHub()
+    log = tmp_path / "logs" / "core_part1of2" / "worker0.log"
+    log.parent.mkdir(parents=True)
+    log.write_bytes(b"[job] train run 1\n")
+    write_json(tmp_path / "runs" / "r1" / "eval" / "summary.json", {"accuracy": 0.5})  # fresh: waits
+    s = hub.HubSync("me/repo", tmp_path, api=api, log=lambda m: None)
+    s.push()
+    assert set(api.files) == {"logs/core_part1of2/worker0.log"}  # a log goes up although just written
+    with open(log, "ab") as f:
+        f.write(b"[job] train run 2\n")
+    s.push()
+    assert api.files["logs/core_part1of2/worker0.log"].endswith(b"run 2\n")  # and again once it grows
+    assert s.push() == 0  # unchanged: not re-sent
+    assert "runs/r1/eval/summary.json" not in api.files
+
+
 def test_checkpoints_go_up_whole_rotate_and_disappear_when_the_run_finishes(tmp_path):
     api = FakeHub()
     tr = tmp_path / "runs" / "r1" / "trainer"

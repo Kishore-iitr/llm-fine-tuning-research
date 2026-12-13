@@ -14,8 +14,9 @@ holds the same layout as ``/kaggle/working``:
   ``episodes.jsonl`` and mechanistic caches, which resuming never reads).
 * :class:`HubSync` pushes a folder every few minutes from a background thread, and once more on
   :meth:`HubSync.stop`.  It only uploads files that changed, skips files still being written
-  (modified in the last ``settle`` seconds, ``*.tmp``), uploads a training checkpoint only once
-  it is complete, deletes remote checkpoints the trainer rotated away, and deletes a run's
+  (modified in the last ``settle`` seconds, ``*.tmp``) except job logs (``logs/``: uploaded every
+  round as a snapshot, so a session that is cut off still leaves its logs), uploads a training
+  checkpoint only once it is complete, deletes remote checkpoints the trainer rotated away, and deletes a run's
   remote ``trainer/`` once the run has finished (its ``run.json`` exists).  Files are hard-linked
   into a staging folder before the upload, so a checkpoint the trainer deletes meanwhile still
   uploads whole.
@@ -38,6 +39,7 @@ REPO_TYPE = "dataset"
 IGNORE = ["*.tmp", "*/__pycache__/*", "*.pyc", "*.lock", ".cache/*", "*/.cache/*"]
 NO_PULL = ["*episodes.jsonl", "*/mech/cache_*"]
 SYNCED_DIRS = ("runs", "programs", "programs_smoke", "logs", "results")
+LIVE = ("logs/",)  # append-only job logs: uploaded every round even while being written (a copy)
 CHECKPOINT_FILES = {"trainer_state.json", "optimizer.pt", "scheduler.pt"}
 WEIGHT_FILES = ("adapter_model.safetensors", "model.safetensors", "pytorch_model.bin")
 
@@ -61,6 +63,10 @@ def resolve_repo(repo: str | None = None, api=None) -> str:
 def ensure_repo(repo: str, api=None) -> str:
     _api(api).create_repo(repo, repo_type=REPO_TYPE, private=True, exist_ok=True)
     return repo
+
+
+def _live(rel: str) -> bool:
+    return rel.startswith(LIVE)
 
 
 def matches(path: str, patterns) -> bool:
@@ -194,7 +200,7 @@ class HubSync:
                     ckpt_files.setdefault(ck, []).append(item)
                 else:
                     cand.append(item)
-        adds = [rel for rel, key, mt in cand if now - mt >= settle and self.sent.get(rel) != key]
+        adds = [rel for rel, key, mt in cand if (now - mt >= settle or _live(rel)) and self.sent.get(rel) != key]
         ready: set[str] = set()
         for ck, items in ckpt_files.items():
             if not checkpoint_complete(self.root / ck) or any(now - mt < settle for _, _, mt in items):
@@ -235,10 +241,13 @@ class HubSync:
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     try:
                         st = src.stat()
-                        try:
-                            os.link(src, dst)
-                        except OSError:
-                            shutil.copy2(src, dst)
+                        if _live(rel):
+                            shutil.copy2(src, dst)  # a snapshot: the job keeps appending to the log
+                        else:
+                            try:
+                                os.link(src, dst)
+                            except OSError:
+                                shutil.copy2(src, dst)
                     except FileNotFoundError:
                         continue
                     staged.append((rel, dst, (st.st_size, st.st_mtime_ns)))

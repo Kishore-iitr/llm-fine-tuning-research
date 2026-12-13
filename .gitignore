@@ -16,6 +16,10 @@ kaggle_upload/
 /results/
 /results_fake/
 /kaggle_out/
+# Hub mirrors that scripts/hub_sync.py pull writes into the repo root
+/logs/
+/programs/
+/programs_smoke/
 
 # personal notes
 Novel ICML research idea shortlist.md
