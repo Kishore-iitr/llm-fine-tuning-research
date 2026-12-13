@@ -315,7 +315,8 @@ SECONDARY_SHOWN = {
     "D3": ["phantom_call_rate", "error_arithmetic", "error_planning", "error_format", "mean_tokens"],
     "D4": ["leak_rate", "unreadable_rate", "error_arithmetic", "error_planning", "error_format", "mean_tokens",
            "truncation_rate"],
-    "D5": ["silent_override_rate", "recall_rate", "error_corrupted_tool", "error_arithmetic", "error_planning"],
+    "D5": ["adoption_rate_d3_correct", "adoption_rate", "silent_override_rate", "recall_rate",
+           "error_corrupted_tool", "error_arithmetic", "error_planning"],
     "D1": ["mean_calls", "error_arithmetic", "error_planning", "error_format", "mean_tokens"],
 }
 

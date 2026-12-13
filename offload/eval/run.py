@@ -185,7 +185,8 @@ def print_summary(summary: dict) -> None:
             if isinstance(v, dict) and "accuracy" in v:
                 extra = {x: v.get(x) for x in ("phantom_call_rate", "phantom_tagged_rate",
                                                 "phantom_untagged_rate", "phantom_interpreter_accuracy",
-                                                "silent_override_rate", "leak_rate", "unreadable_rate")
+                                                "silent_override_rate", "adoption_rate", "leak_rate",
+                                                "unreadable_rate")
                          if v.get(x) is not None}
                 print(f"  {ts:14s} {k:20s} acc={v['accuracy']:.3f} n={v.get('n', v.get('n_steps'))} "
                       + json.dumps(extra))

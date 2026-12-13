@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from offload.data.io import read_jsonl
+from offload.eval.metrics import adoption
 from offload.stats import compare_conditions, seed_summary
 
 INLINE_PAIRS = [("A", "B"), ("B", "Bp"), ("A", "Bp"), ("B", "C")]
@@ -79,7 +80,7 @@ def tf_format(condition: str) -> str | None:
 
 SECONDARY = ["accuracy", "unreadable_rate", "fallback_parse_rate", "mean_tokens", "truncation_rate", "mean_calls",
              "phantom_call_rate", "phantom_interpreter_accuracy", "phantom_tagged_rate", "phantom_untagged_rate",
-             "leak_rate", "silent_override_rate", "recall_rate"]
+             "leak_rate", "silent_override_rate", "recall_rate", "adoption_rate", "adoption_rate_d3_correct"]
 ERROR_TYPES = ["arithmetic", "planning", "format", "corrupted_tool"]
 
 
@@ -101,6 +102,18 @@ def secondary_metrics(s: dict) -> dict[str, float]:
     return out
 
 
+def d5_adoption(run_dir, test_set: str, eval_name: str = "eval") -> dict[str, float]:
+    """Adoption rates under D5, computed from the scored rows rather than the summary: the
+    D3-conditioned rate needs the same run's D3 answers, and runs scored before the metric
+    existed have it only this way."""
+    d = Path(run_dir) / eval_name / test_set
+    if not (d / "D5" / "scored.jsonl").exists():
+        return {}
+    d3 = read_jsonl(d / "D3" / "scored.jsonl") if (d / "D3" / "scored.jsonl").exists() else None
+    res = adoption(read_jsonl(d / "D5" / "scored.jsonl"), d3)
+    return {k: float(res[k]) for k in ("adoption_rate", "adoption_rate_d3_correct") if res.get(k) is not None}
+
+
 def secondary_tables(runs: list[dict], test_sets, deployments) -> dict:
     """``{family: {"<test set>/<D>": {condition: {metric: seed summary}}}}`` for every
     metric the evaluation summaries carry (phantom-interpreter accuracy, silent override,
@@ -114,7 +127,10 @@ def secondary_tables(runs: list[dict], test_sets, deployments) -> dict:
                 for r in fruns:
                     s = load_summary(r["dir"], ts, dep)
                     if s:
-                        for m, v in secondary_metrics(s).items():
+                        ms = secondary_metrics(s)
+                        if dep == "D5":
+                            ms.update(d5_adoption(r["dir"], ts))
+                        for m, v in ms.items():
                             vals[r["condition"]][m].append(v)
                 if vals:
                     fam[f"{ts}/{dep}"] = {c: {m: seed_summary(v) for m, v in ms.items()} for c, ms in vals.items()}

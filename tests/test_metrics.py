@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from offload.eval.metrics import analyze_episode, summarize
+from offload.eval.metrics import adopted, adoption, analyze_episode, summarize
 from offload.runtime.engine import run_episodes
 from offload.runtime.protocols import CalcProtocol
 from offload.runtime.scripted import ScriptedBackend
@@ -105,6 +105,52 @@ def test_d1_and_override(qwen_tok):
     assert first["expr"] == "17*3" and first["uses_true"] and first["silent_override"]
     assert s["silent_override_rate"] is not None
 
+
+
+def test_d5_adoption(qwen_tok):
+    """A model that copies every (corrupted) tool result adopts it; one that ignores the tool and
+    answers right does not.  The D3-conditioned rate counts only problems solved under D3."""
+    by = {p["id"]: p for p in PROBS}
+
+    def trusting(asst, req):
+        if "<calc>" not in asst:
+            return "We need <calc>17*3</calc>" if "17" in req_q(req) else "Sold <calc>48/2</calc>"
+        results = re.findall(r"<result>(.*?)</result>", asst)
+        if "17" in req_q(req) and asst.count("<calc>") == 1:
+            return f" then <calc>{results[-1]}+4</calc>"
+        return f"\nAnswer: {results[-1]}"
+
+    def ignoring(asst, req):
+        if "<calc>" not in asst:
+            return "We need <calc>17*3</calc>" if "17" in req_q(req) else "Sold <calc>48/2</calc>"
+        return "\nAnswer: 55" if "17" in req_q(req) else "\nAnswer: 24"
+
+    eps = run_episodes(QBackend(qwen_tok, trusting), PROBS, "D5", CalcProtocol(), corrupt_prob=1.0)
+    rows = [analyze_episode(e, by[e["id"]], "calc", "D5") for e in eps]
+    assert not any(r["correct"] for r in rows)
+    assert all(adopted(r) for r in rows)
+    assert all(o["carried_forward"] for o in rows[0]["overrides"])
+    s = summarize(rows, "D5")
+    assert s["n_exposed"] == 2 and s["adoption_rate"] == 1.0
+
+    d3 = [{"id": "p1", "sample": 0, "correct": True}, {"id": "p2", "sample": 0, "correct": False}]
+    a = adoption(rows, d3)
+    assert a["n_exposed_d3_correct"] == 1 and a["adoption_rate_d3_correct"] == 1.0
+    assert adoption(rows, [])["adoption_rate_d3_correct"] is None
+
+    eps = run_episodes(QBackend(qwen_tok, ignoring), PROBS, "D5", CalcProtocol(), corrupt_prob=1.0)
+    rows = [analyze_episode(e, by[e["id"]], "calc", "D5") for e in eps]
+    assert all(r["correct"] for r in rows) and not any(adopted(r) for r in rows)
+    assert summarize(rows, "D5")["adoption_rate"] == 0.0
+    assert adopted({"correct": False, "overrides": []}) is None
+
+
+def test_adoption_reads_rows_scored_before_the_field_existed():
+    old = {"id": "p1", "correct": False,
+           "overrides": [{"used": True, "uses_true": False, "uses_corrupted": True, "ambiguous": False}]}
+    assert adopted(old) is True
+    assert adopted({**old, "correct": True}) is False
+    assert adopted({**old, "overrides": [{**old["overrides"][0], "uses_true": True}]}) is False
 
 def test_format_errors(qwen_tok):
     by = {p["id"]: p for p in PROBS}

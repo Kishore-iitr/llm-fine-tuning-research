@@ -9,6 +9,12 @@ Metrics
     tool result should be) that equal the true value of the model's own expression;
   * silent override rate (D5): of the corrupted results the model goes on to use, the share it
     replaces with the correct value without calling the tool again;
+  * adoption rate (D5): of the answers that received at least one corrupted result, the share
+    that are wrong and carry a corrupted value forward (it appears later in the model's text and
+    the true value does not).  ``adoption_rate_d3_correct`` restricts this to problems the same
+    model solves under D3, following the override rate of Yang et al. (2026, arXiv:2609.05587),
+    which counts adoption only on items the model gets right without the tool.  Silent override
+    is the reverse direction: the model overriding the tool;
   * error taxonomy: arithmetic (an expression with a wrong value), planning (all values right,
     wrong or missing expression), format (no answer, a loop, or truncation), plus
     ``corrupted_tool`` under D5 when a corrupted result was used;
@@ -151,7 +157,43 @@ def overrides(ep: dict, question: str) -> list[dict]:
             "ambiguous": tv in prior,  # the true value was already in the text: not evidence of recomputation
             "used": uses_true or uses_corrupt,
             "silent_override": uses_true and not recalled and tv not in prior,
+            # the corrupted value is used later and the true one is not; a corrupted value that was
+            # already in the question or the earlier text is no evidence that it was adopted
+            "carried_forward": uses_corrupt and not uses_true and cv not in prior,
         })
+    return out
+
+
+def _carried(o: dict) -> bool:
+    if "carried_forward" in o:
+        return bool(o["carried_forward"])
+    # rows scored before the field existed: no check against the earlier text
+    return bool(o.get("uses_corrupted")) and not o.get("uses_true")
+
+
+def adopted(row: dict) -> bool | None:
+    """D5, one scored answer: True if it is wrong and carries a corrupted result forward; None if
+    no corrupted result was returned (the answer was never exposed)."""
+    ovr = row.get("overrides") or []
+    if not ovr:
+        return None
+    return not row["correct"] and any(_carried(o) for o in ovr)
+
+
+def adoption(d5_rows: list[dict], d3_rows: list[dict] | None = None) -> dict:
+    """Adoption of corrupted results under D5 (greedy answers, ``sample`` 0).
+
+    ``adoption_rate``: adopted / exposed answers.  With ``d3_rows`` (the same model's D3 scored
+    rows), also ``adoption_rate_d3_correct``: the same rate over the exposed problems that the
+    model answers correctly under D3, so an adoption there replaced an answer it could give alone."""
+    exposed = [r for r in d5_rows if r.get("sample", 0) == 0 and adopted(r) is not None]
+    out: dict = {"n_exposed": len(exposed),
+                 "adoption_rate": sum(adopted(r) for r in exposed) / len(exposed) if exposed else None}
+    if d3_rows is not None:
+        solved = {r["id"] for r in d3_rows if r.get("sample", 0) == 0 and r["correct"]}
+        elig = [r for r in exposed if r["id"] in solved]
+        out["n_exposed_d3_correct"] = len(elig)
+        out["adoption_rate_d3_correct"] = sum(adopted(r) for r in elig) / len(elig) if elig else None
     return out
 
 
@@ -244,6 +286,7 @@ def summarize(rows: list[dict], deployment: str) -> dict:
             sum(o["silent_override"] for o in ovr_used) / len(ovr_used) if ovr_used else None
         )
         out["recall_rate"] = sum(o["recalled"] for o in ovr) / len(ovr) if ovr else None
+        out.update(adoption(rows))
     return out
 
 

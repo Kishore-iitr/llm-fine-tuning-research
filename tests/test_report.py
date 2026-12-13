@@ -125,6 +125,7 @@ def test_secondary_tables_carry_phantom_override_and_error_rates(fake):
     assert d2["B"]["phantom_call_rate"]["n_seeds"] == 3 and d2["B"]["phantom_call_rate"]["mean"] > 0.5
     assert "phantom_interpreter_accuracy" in d2["B"]
     assert "silent_override_rate" in sec["gsm8k/D5"]["B"]
+    assert {"adoption_rate", "adoption_rate_d3_correct"} <= set(sec["gsm8k/D5"]["B"])
     rates = [d2["B"][f"error_{t}"]["mean"] for t in ("arithmetic", "planning", "format", "corrupted_tool")]
     assert sum(rates) == pytest.approx(1 - d2["B"]["accuracy"]["mean"], abs=1e-9)
 
