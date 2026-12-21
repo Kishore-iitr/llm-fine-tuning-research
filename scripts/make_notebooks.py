@@ -240,7 +240,7 @@ they run side by side, with one GPU one after the other. Every step skips what a
 rerun continues."""),
         setup(),
         code(HUB_START.format(patterns=repr(mech_runs + ["runs/qwen2.5-1.5b__base/*", "runs/*__recovery__*/*"]),
-                              ignore='["*episodes.jsonl"]', include='("runs", "logs")')),
+                              ignore="hub.NO_PULL", include='("runs", "logs")')),
         code('''# Recovery checkpoints (adapters/step48, step96): in the background on GPU 1 if there are two GPUs, else now
 import shlex
 os.makedirs(f"{WORK}/logs/mech", exist_ok=True)

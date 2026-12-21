@@ -186,3 +186,24 @@ def test_checkpoint_complete_needs_every_part(tmp_path, missing):
     assert hub.checkpoint_complete(c)
     (c / missing).unlink()
     assert not hub.checkpoint_complete(c)
+
+
+def test_residual_caches_never_travel(tmp_path, monkeypatch):
+    """Notebook 4 pulls with its own ignore list; 15 GB of old caches on the Hub filled Kaggle's disk."""
+    import huggingface_hub
+
+    api, got = FakeHub(), []
+    api.files = {"runs/r1/run.json": b"{}", "runs/r1/mech/probes_gsm8k.json": b"{}",
+                 "runs/r1/mech/cache_pairs/residuals.npz": b"x", "runs/r1/mech/cache_pairs/info.json": b"{}"}
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda **kw: got.extend(kw["allow_patterns"]))
+    for ignore in ([], ["*episodes.jsonl"], hub.NO_PULL):
+        got.clear()
+        hub.pull("me/repo", tmp_path, ["runs/r1/*"], ignore, api=api)
+        assert sorted(got) == ["runs/r1/mech/probes_gsm8k.json", "runs/r1/run.json"]
+    api.files.clear()
+    for rel in ("mech/cache_pairs/residuals.npz", "mech/lens_gsm8k.json"):
+        f = tmp_path / "runs" / "r2" / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"1")
+    hub.HubSync("me/repo", tmp_path, include=("runs",), settle=0, api=api).push()
+    assert list(api.files) == ["runs/r2/mech/lens_gsm8k.json"]

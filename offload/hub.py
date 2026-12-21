@@ -36,8 +36,10 @@ from pathlib import Path
 
 DEFAULT_REPO_NAME = "offload-study"
 REPO_TYPE = "dataset"
-IGNORE = ["*.tmp", "*/__pycache__/*", "*.pyc", "*.lock", ".cache/*", "*/.cache/*"]
-NO_PULL = ["*episodes.jsonl", "*/mech/cache_*"]
+# never uploaded or downloaded, whatever the caller asks for. Residual caches (GBs each, rebuilt when needed)
+# are here because notebook 4 pulls with its own ignore list, and 15 GB of old ones once filled Kaggle's disk
+IGNORE = ["*.tmp", "*/__pycache__/*", "*.pyc", "*.lock", ".cache/*", "*/.cache/*", "*/mech/cache_*"]
+NO_PULL = ["*episodes.jsonl"]
 SYNCED_DIRS = ("runs", "programs", "programs_smoke", "logs", "results")
 LIVE = ("logs/",)  # append-only job logs: uploaded every round even while being written (a copy)
 CHECKPOINT_FILES = {"trainer_state.json", "optimizer.pt", "scheduler.pt"}

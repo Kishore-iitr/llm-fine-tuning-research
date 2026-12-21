@@ -38,7 +38,6 @@ def main() -> None:
     p.add_argument("--runs", help="only the runs of this run list (+ --base-model)")
     p.add_argument("--base-model", nargs="*", default=[])
     p.add_argument("--with-episodes", action="store_true", help="also the raw episodes.jsonl files")
-    p.add_argument("--with-caches", action="store_true", help="also the mechanistic residual caches")
     p.add_argument("--programs-to-data", action="store_true", default=True,
                    help="copy programs/programs.jsonl to data/processed/gsm8k/ if missing (default on)")
     p = sub.add_parser("push")
@@ -65,8 +64,6 @@ def main() -> None:
             print(f"  resumable: {r}")
     elif args.cmd == "pull":
         ignore = [] if args.with_episodes else ["*episodes.jsonl"]
-        if not args.with_caches:
-            ignore.append("*/mech/cache_*")
         if args.runs:
             from offload.config import load_runs
 
