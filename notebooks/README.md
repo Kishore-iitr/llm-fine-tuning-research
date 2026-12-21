@@ -24,7 +24,7 @@ bigger micro-batch. "T4-hours" below are hours on one T4; Kaggle's T4 x2 halves 
 | 1 | 01_programs_and_checks | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/01_programs_and_checks.ipynb) | once (~2-3 h on T4 x2; ~4-5 h on one T4) |
 | 2 | 02_pilot | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/02_pilot.ipynb) | ~10 T4-hours |
 | 3 | 03_core | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/03_core.ipynb) | ~44 T4-hours: rerun until 33/33 |
-| 4 | 04_recovery_and_mech | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/04_recovery_and_mech.ipynb) | ~5-10 T4-hours, after 03 is complete |
+| 4 | 04_recovery_and_mech | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/04_recovery_and_mech.ipynb) | ~5-10 T4-hours, once 03 has trained its runs (its evaluation can still be running) |
 | 5 | 05_mixtures_native | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/05_mixtures_native.ipynb) | ~46 T4-hours: rerun until 21/21 |
 | 6 | 09_lookup | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/09_lookup.ipynb) | ~5-10 T4-hours (+ ~15 min once for the filter): rerun until 9/9 |
 | 7 | 06_second_family | [open](https://colab.research.google.com/github/Kishore-iitr/llm-fine-tuning-research/blob/main/notebooks/06_second_family.ipynb) | ~72 T4-hours: rerun until 36/36 |

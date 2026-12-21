@@ -16,6 +16,8 @@ kaggle_upload/
 /results/
 /results_fake/
 /kaggle_out/
+# residual caches of scripts/mech.py (GBs, rebuilt when needed)
+/mech_cache/
 # Hub mirrors that scripts/hub_sync.py pull writes into the repo root
 /logs/
 /programs/

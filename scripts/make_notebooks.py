@@ -231,7 +231,7 @@ Recovery runs wait (`[defer]`) until their B adapters exist. **Rerun until the s
     ]
     mech_runs = [f"runs/qwen2.5-1.5b__arithchain__{c}__s0/*" for c in ("A", "B", "Bp")]
     nb["04_recovery_and_mech"] = [
-        md("# Job 4: recovery checkpoints + mechanistic analysis (~5-10 T4-hours, after Job 3 is complete)\n\n"
+        md("# Job 4: recovery checkpoints + mechanistic analysis (~5-10 T4-hours, once Job 3's runs are trained)\n\n"
            + settings() + """
 
 Evaluates the recovery adapters saved at steps 48 and 96 (D2-D4, GSM8K), and runs the mechanistic analysis
@@ -245,7 +245,7 @@ rerun continues."""),
 import shlex
 os.makedirs(f"{WORK}/logs/mech", exist_ok=True)
 rec_log = open(f"{WORK}/logs/mech/recovery_ckpts.log", "a", encoding="utf-8")
-cmds = [PY + ["scripts/evaluate.py", "--run", os.path.dirname(os.path.dirname(a)), "--checkpoint", ck,
+cmds = [PY + ["scripts/evaluate.py", "--run", a.split("/adapters/")[0], "--checkpoint", ck,
               "--backend", "vllm", "--merge-lora", "--dtype", "float16", "--test-sets", "gsm8k",
               "--deployments", "D2", "D3", "D4", "--skip-existing"]
         for ck in ("step48", "step96")
@@ -256,24 +256,12 @@ rec = subprocess.Popen(" ; ".join(shlex.join(c) for c in cmds) or "true", shell=
                        env=dict(os.environ, CUDA_VISIBLE_DEVICES="1" if NGPU > 1 else "0", PYTHONUNBUFFERED="1"))
 if NGPU < 2:
     rec.wait()  # one GPU: vLLM and the mechanistic analysis do not fit side by side'''),
-        code('''# Mechanistic analysis on GPU 0 (outputs: runs/<run>/mech/); finished steps are skipped
+        code('''# Mechanistic analysis on GPU 0 (outputs: runs/<run>/mech/); finished steps are skipped. The residual
+# caches stay outside the synced folder and are deleted after use (peak ~10 GB)
 B, Bp, A = (f"runs/qwen2.5-1.5b__arithchain__{c}__s0" for c in ("B", "Bp", "A"))
-RUNS3 = [f"--run {r}" for r in (B, Bp, A)] + ["--model qwen2.5-1.5b --fmt B"]  # base read in B's format
-steps = [f"cache {r} --set {s} --limit {n}" for s, n in (("arithchain", 1000), ("pairs", 2000), ("gsm8k", 1000))
-         for r in RUNS3]
-steps += [f"probe {r} --set {s}" for s in ("arithchain", "gsm8k") for r in RUNS3]  # + op-swap, ownership
-steps += [f"patch --receiver {B} --donor {d} --limit 200" for d in (Bp, A)]
-steps += [f"cka --a {B} --b {d} --set {s}" for s in ("arithchain", "gsm8k") for d in (Bp, A)]
-steps += [f"lens {r} --set {s}" for s in ("arithchain", "gsm8k") for r in RUNS3]
-env = dict(os.environ, CUDA_VISIBLE_DEVICES="0", PYTHONUNBUFFERED="1")
-with open(f"{WORK}/logs/mech/mech.log", "a", encoding="utf-8") as log:
-    for s in steps:
-        print(">>> mech.py", s, flush=True)
-        log.write(f">>> mech.py {s}\\n")
-        r = subprocess.run(PY + ["scripts/mech.py", *s.split(), "--skip-existing"], env=env, capture_output=True,
-                           text=True)
-        print(r.stdout[-2000:], r.stderr[-2000:] if r.returncode else "")
-        log.write(r.stdout + r.stderr)'''),
+for old in glob.glob(f"{WORK}/runs/*/mech/cache_*"):
+    shutil.rmtree(old)  # caches of an earlier version of this notebook filled the output folder
+!CUDA_VISIBLE_DEVICES=0 {sys.executable} -I -X utf8 scripts/mech_job.py --b {B} --bp {Bp} --a {A} --base-model qwen2.5-1.5b --hours {HOURS} --log {WORK}/logs/mech/mech.log'''),
         code('''rec.wait()
 print("recovery checkpoints: exit code", rec.returncode)
 print("".join(open(f"{WORK}/logs/mech/recovery_ckpts.log", encoding="utf-8").readlines()[-30:]))'''),
@@ -375,7 +363,7 @@ LOOKUP_HOURS = "~5-10"
 TABLE = [("01_programs_and_checks", "once (~2-3 h on T4 x2; ~4-5 h on one T4)"),
          ("02_pilot", "~10 T4-hours"),
          ("03_core", "~44 T4-hours: rerun until 33/33"),
-         ("04_recovery_and_mech", "~5-10 T4-hours, after 03 is complete"),
+         ("04_recovery_and_mech", "~5-10 T4-hours, once 03 has trained its runs (its evaluation can still be running)"),
          ("05_mixtures_native", "~46 T4-hours: rerun until 21/21"),
          ("09_lookup", "~5-10 T4-hours (+ ~15 min once for the filter): rerun until 9/9"),
          ("06_second_family", "~72 T4-hours: rerun until 36/36"),

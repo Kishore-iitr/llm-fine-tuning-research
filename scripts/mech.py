@@ -13,7 +13,9 @@
     python3 -X utf8 scripts/mech.py lens --run runs/...__B__s0
 
 ``--model <name>`` in place of ``--run`` analyses the base model (pass ``--fmt``).
-Outputs go to ``<run>/mech/``.
+Outputs go to ``<run>/mech/``.  The residual caches (1-3 GB each) go to ``$OFFLOAD_CACHE_DIR`` (default:
+``mech_cache/`` in the code folder), outside runs/, so they are neither uploaded nor counted against Kaggle's
+20 GB output folder.  scripts/mech_job.py runs everything and deletes each cache after its last use.
 """
 from __future__ import annotations
 
@@ -29,6 +31,7 @@ if sys.flags.no_user_site:
 
 import argparse  # noqa: E402
 import json  # noqa: E402
+import os  # noqa: E402
 
 from offload.config import load_model  # noqa: E402
 from offload.data.io import read_jsonl, write_json  # noqa: E402
@@ -54,6 +57,15 @@ def run_info(args, which: str = "run"):
         return model_path, None if full else str(Path(target) / "model"), fmt, Path(target) / "mech"
     name = target or args.model
     return resolve_path(load_model(name)["path"]), None, args.fmt, ROOT / "runs" / f"{name}__base" / "mech"
+
+
+def cache_root() -> Path:
+    return Path(os.environ.get("OFFLOAD_CACHE_DIR") or ROOT / "mech_cache")
+
+
+def cache_path(mech_dir: Path, set_name: str) -> Path:
+    """The residual cache of the run whose outputs are in ``mech_dir`` (``<run>/mech``)."""
+    return cache_root() / mech_dir.parent.name / f"cache_{set_name}"
 
 
 def _cuda() -> bool:
@@ -94,7 +106,7 @@ def cmd_cache(args):
     problems, groups, extras = load_set(args.set, args.limit)
     layers = None if args.layers is None else [int(x) for x in args.layers]
     c = build_cache(model, tok, problems, args.fmt or fmt, layers=layers, groups=groups, extras=extras)
-    p = save_cache(c, out / f"cache_{args.set}", {"model_path": model_path, "adapter": adapter, "set": args.set})
+    p = save_cache(c, cache_path(out, args.set), {"model_path": model_path, "adapter": adapter, "set": args.set})
     print(f"[mech] cached {len(c['meta'])} steps x {len(c['layers'])} layers -> {p}")
 
 
@@ -103,8 +115,9 @@ def cmd_probe(args):
     from offload.mech.suite import probe_suite
 
     _, _, _, out = run_info(args)
-    c = load_cache(out / f"cache_{args.set}")
-    pairs = load_cache(out / "cache_pairs") if (out / "cache_pairs").exists() and args.set != "pairs" else None
+    c = load_cache(cache_path(out, args.set))
+    pp = cache_path(out, "pairs")
+    pairs = load_cache(pp) if (pp / "info.json").exists() and args.set != "pairs" else None
     L = len(c["layers"])
     layers = list(range(0, L, args.stride)) + ([L - 1] if (L - 1) % args.stride else [])
     res = probe_suite(c, layers=layers, pairs_cache=pairs, null_perms=args.null_perms)
@@ -159,7 +172,7 @@ def cmd_cka(args):
 
     _, _, _, out_a = run_info(args, "a")
     _, _, _, out_b = run_info(args, "b")
-    ca, cb = load_cache(out_a / f"cache_{args.set}"), load_cache(out_b / f"cache_{args.set}")
+    ca, cb = load_cache(cache_path(out_a, args.set)), load_cache(cache_path(out_b, args.set))
     res = {k: cka_by_layer(ca, cb, k) for k in ("read", "operand1", "after") if k in ca["H"] and k in cb["H"]}
     write_json(out_a / f"cka_vs_{Path(args.b).name}_{args.set}.json", res)
     for k, v in res.items():
@@ -173,7 +186,7 @@ def cmd_lens(args):
     from offload.mech.model_io import logit_lens
 
     model_path, adapter, _, out = run_info(args)
-    c = load_cache(out / f"cache_{args.set}")
+    c = load_cache(cache_path(out, args.set))
     model, _ = load_model_for(model_path, adapter, args.device)
     ok = c["valid"]["lens"]
     targets = np.array([m["lens_target"] for m in c["meta"]])[ok]
@@ -185,7 +198,7 @@ def cmd_lens(args):
 def expected_output(args) -> Path:
     """The file whose existence means this step is done (for --skip-existing)."""
     if args.cmd == "cache":
-        return run_info(args)[3] / f"cache_{args.set}" / "info.json"
+        return cache_path(run_info(args)[3], args.set) / "info.json"
     if args.cmd == "probe":
         return run_info(args)[3] / f"probes_{args.set}.json"
     if args.cmd == "lens":
@@ -195,7 +208,7 @@ def expected_output(args) -> Path:
     return run_info(args, "a")[3] / f"cka_vs_{Path(args.b).name}_{args.set}.json"
 
 
-def main() -> None:
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("cache", "probe", "patch", "cka", "lens"):
@@ -221,7 +234,11 @@ def main() -> None:
         if name == "cka":
             p.add_argument("--a", required=True)
             p.add_argument("--b", required=True)
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> None:
+    args = parser().parse_args()
     if args.cmd == "patch" and not args.donor:
         args.donor = args.receiver
     if args.skip_existing and expected_output(args).exists():

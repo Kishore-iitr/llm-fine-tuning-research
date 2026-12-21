@@ -248,4 +248,4 @@ Notebooks 3–7 work like Job 2 (`kaggle_job.py --hub` with their run list). Job
 * **pass@k** runs only for seed-0 runs and the base model (`eval.passk_seeds`).
 * **Recovery runs** wait (`[defer]`) until their B adapters exist.
 
-Job 4 evaluates the intermediate recovery adapters (`adapters/step48`, `step96`; D2–D4 on GSM8K) on one T4 while the mechanistic analysis (`scripts/mech.py --skip-existing`, README §7) runs on the other, both resumable.
+Job 4 evaluates the intermediate recovery adapters (`adapters/step48`, `step96`; D2–D4 on GSM8K) on one T4 while the mechanistic analysis (`scripts/mech_job.py`, README §7) runs on the other, both resumable. The residual caches (about 25 GB in all) stay outside the synced folder and are deleted after their last use, so at most about 10 GB exist at once.
