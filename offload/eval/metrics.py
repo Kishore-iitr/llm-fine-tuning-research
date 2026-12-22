@@ -36,6 +36,7 @@ INVENTED_TAGGED = re.compile(rf"^\s*<result>\s*({_NUMS})")
 INVENTED_BARE = re.compile(rf"^\s*=?\s*({_NUMS})")
 INVENTED_OUTPUT = re.compile(r"^\s*```output\n(.*?)(?:\n```|$)", re.S)
 CALC_STEP = re.compile(rf"<calc>(.*?)</calc>(?:\s*<result>\s*({_NUMS})?\s*(?:</result>)?)?", re.S)
+TOOL_CALL = re.compile(r"<tool_call>.*?</tool_call>", re.S)
 TEXT_STEP = re.compile(rf"(?P<expr>[\d.(][\d.,\s()+\-*/%x×÷]*[\d)])\s*=\s*\$?(?P<val>{_NUMS})")
 
 BANNED = {"calc": ["<calc"], "program": ["```py"], "native": ["<tool_call>"]}
@@ -67,7 +68,7 @@ def model_steps(ep: dict, protocol: str) -> list[dict]:
     """Calculations in the answer: expression, the value that follows, who wrote it."""
     text = ep["text"]
     steps = []
-    if protocol in ("calc", "native"):
+    if protocol == "calc":
         calls = list(ep.get("calls", []))
         for k, m in enumerate(CALC_STEP.finditer(text)):
             call = calls[k] if k < len(calls) else None
@@ -75,6 +76,18 @@ def model_steps(ep: dict, protocol: str) -> list[dict]:
             steps.append({"expr": m.group(1), "value": m.group(2), "writer": "runtime" if runtime_wrote else "model",
                           "corrupted": bool(call and call.get("corrupted"))})
         plain = CALC_STEP.sub(" ", text)
+    elif protocol == "native":
+        # the calls are tool turns, not <calc> tags: the value is the tool's, or, if nothing was
+        # returned, the number the model writes first in its next turn (as in invented_results)
+        segs = ep["segments"]
+        for c in ep.get("calls", []):
+            nxt = next((t for t, kind in segs[c["seg_index"] + 1 :] if kind == "model"), "")
+            m = INVENTED_TAGGED.match(nxt) or INVENTED_BARE.match(nxt)
+            returned = c.get("returned")
+            steps.append({"expr": c["expr"], "value": returned if returned is not None else m and m.group(1),
+                          "writer": "runtime" if returned is not None else "model",
+                          "corrupted": bool(c.get("corrupted"))})
+        plain = TOOL_CALL.sub(" ", " ".join(t for t, kind in segs if kind == "model"))
     else:
         plain = text
     for m in TEXT_STEP.finditer(plain):

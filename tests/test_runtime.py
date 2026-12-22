@@ -236,6 +236,44 @@ def test_native_protocol_d1_matches_training(qwen_tok):
     assert tr.input_ids[: len(inf)] == inf
 
 
+def test_native_gold_answers_and_error_types(qwen_tok, data_dir):
+    """An oracle in the native format is perfect under D1-D5, and a wrong answer after a corrupted
+    tool result is a corrupted_tool error (the tool turns are read as steps)."""
+    from offload.data.io import read_jsonl
+    from offload.eval.metrics import analyze_episode, summarize
+    from offload.formats import render_problem
+    from offload.masking import native_turns_from_segments
+
+    probs = [p for p in read_jsonl(data_dir / "processed" / "gsm8k" / "test.jsonl") if p.get("segments")][:25]
+
+    def policy(copy_tool):
+        def f(asst, req):
+            text = qwen_tok.decode(req.prompt_ids, skip_special_tokens=False)
+            p = next(p for p in probs if p["question"] in text)
+            if req.banned_strings:
+                return render_problem(p, "A").text
+            said = [t["content"] for t in native_turns_from_segments(p["segments"]) if t["role"] == "assistant"]
+            k = asst.count("</tool_call>")
+            if copy_tool and k == len(said) - 1:  # answers with whatever the last tool call returned
+                return "Answer: " + re.findall(r"<tool_response>\n(.*?)\n</tool_response>", asst)[-1]
+            return said[k]
+        return f
+
+    proto = NativeProtocol(qwen_tok)
+    by_id = {p["id"]: p for p in probs}
+    for dep in ("D1", "D2", "D3", "D4", "D5"):
+        eps = run_episodes(ScriptedBackend(qwen_tok, policy(False)), probs, dep, proto)
+        rows = [analyze_episode(e, by_id[e["id"]], "native", dep) for e in eps]
+        s = summarize(rows, dep)
+        assert s["accuracy"] == 1.0, dep
+        if dep != "D4":
+            assert all(r["n_steps_aligned_gold"] >= 1 for r in rows), dep
+        assert s["mean_calls"] == 0 if dep == "D4" else s["mean_calls"] >= 1
+    eps = run_episodes(ScriptedBackend(qwen_tok, policy(True)), probs, "D5", proto, corrupt_prob=1.0)
+    rows = [analyze_episode(e, by_id[e["id"]], "native", "D5") for e in eps]
+    assert {r["error_type"] for r in rows if not r["correct"]} == {"corrupted_tool"}
+
+
 def test_native_protocol_d2(qwen_tok):
     [ep] = run_episodes(ScriptedBackend(qwen_tok, _native_policy), [Q], "D2", NativeProtocol(qwen_tok))
     assert ep["calls"][0]["returned"] is None and "<tool_response>" not in ep["text"]
