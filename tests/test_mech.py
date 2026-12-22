@@ -216,6 +216,45 @@ def test_patching(tiny):
     assert isinstance(greedy_continue(model, tok, ids, 4, patch_spec=(1, p, v)), str)
 
 
+def test_batched_patching_is_plain_greedy_and_matches_one_at_a_time(tiny):
+    import torch
+
+    from offload.mech.model_io import greedy_continue, greedy_continue_rows, logits_at, n_layers, residuals
+    from offload.mech.patching import _prep
+    from offload.prompts import TOOL_PROMPT
+
+    model, tok = tiny
+    r_ids, s = _prep(tok, ARITH, "B", 1, TOOL_PROMPT, "value")
+    assert tok.decode(r_ids).endswith("</calc><result>") and s.value == "4500"
+    d_ids, _ = _prep(tok, ARITH, "A", 0, TOOL_PROMPT, "value")
+    assert tok.decode(d_ids).endswith("= ")
+    layers, p = list(range(n_layers(model) + 1)), len(r_ids) - 1
+    D = [torch.as_tensor(v) for v in residuals(model, d_ids, [len(d_ids) - 1])[0]]
+    rows = greedy_continue_rows(model, tok, r_ids, [None] + layers, [None] + D, p, 5)
+    assert rows[0] == greedy_continue(model, tok, r_ids, 5)
+    assert rows[1:] == [greedy_continue(model, tok, r_ids, 5, patch_spec=(L, p, D[L])) for L in layers]
+    # the last layer holds the next-token prediction: patching it writes the donor's next token
+    first = int(logits_at(model, d_ids, len(d_ids) - 1).argmax())
+    assert greedy_continue_rows(model, tok, r_ids, [layers[-1]], [D[-1]], p, 1) == [tok.decode([first])]
+    # the baseline is the argmax path whatever generation_config says (Qwen2.5 ships a penalty of 1.1)
+    old = model.generation_config.repetition_penalty
+    model.generation_config.repetition_penalty = 50.0
+    try:
+        assert greedy_continue_rows(model, tok, r_ids, [None] + layers, [None] + D, p, 5) == rows
+    finally:
+        model.generation_config.repetition_penalty = old
+
+
+def test_first_digit_transfer_counts_only_items_that_differ():
+    from offload.mech.patching import summarize_patching
+
+    rec = {"receiver": "a", "donor": "b", "gold": "12", "donor_gold": "35"}
+    s = summarize_patching([{**rec, "baseline": "12", "donor_out": "35", "patched": {0: "12", 1: "32"}},
+                            {**rec, "baseline": "31", "donor_out": "35", "patched": {0: "31", 1: "35"}}], [0, 1])
+    assert s["n_first_digit"] == 1 and [s["per_layer"][L]["first_digit_transfer"] for L in (0, 1)] == [0.0, 1.0]
+    assert s["per_layer"][1]["cf_transfer"] == 0.5
+
+
 def test_logit_lens_last_layer_equals_logits(tiny):
     import torch
 

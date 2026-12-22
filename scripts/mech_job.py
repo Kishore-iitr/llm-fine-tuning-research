@@ -37,8 +37,11 @@ LIMITS = {"arithchain": 1000, "pairs": 2000, "gsm8k": 1000}
 @dataclass
 class Step:
     argv: list[str]
-    output: Path  # exists = done
+    output: Path
     needs: list[tuple[str, str]] = field(default_factory=list)  # (target, set) caches it reads
+
+    def done(self) -> bool:
+        return mech.is_done(_parse(self.argv))
 
 
 def target_args(target: str, base: str) -> list[str]:
@@ -59,7 +62,8 @@ def plan(b: str, bp: str, a: str, base: str, patch_limit: int = 200) -> list[Ste
     def step(argv, needs=()):
         return Step(argv, mech.expected_output(_parse(argv)), list(needs))
 
-    steps = [step(["patch", "--receiver", b, "--donor", d, "--limit", str(patch_limit)]) for d in (bp, a)]
+    steps = [step(["patch", "--receiver", b, "--donor", d, "--limit", str(patch_limit), "--position", pos])
+             for pos in ("value", "read") for d in (bp, a)]
     for t in (b, bp, a, base):
         for s in ("arithchain", "gsm8k"):
             steps.append(step(["lens", *target_args(t, base), "--set", s], [(t, s)]))
@@ -86,7 +90,7 @@ def run_mech(argv: list[str], log=None) -> bool:
 def execute(steps: list[Step], base: str, hours: float = 1e9, limits=None, run=run_mech) -> dict:
     """Run the unfinished steps, building and deleting caches on the way."""
     limits, t0 = limits or LIMITS, time.time()
-    todo = [s for s in steps if not s.output.exists()]
+    todo = [s for s in steps if not s.done()]
     failed: list[str] = []
     bad: set = set()  # caches that could not be built: not retried
     print(f"[mech_job] {len(steps) - len(todo)}/{len(steps)} analyses already done", flush=True)
@@ -111,7 +115,7 @@ def execute(steps: list[Step], base: str, hours: float = 1e9, limits=None, run=r
             shutil.rmtree(cache_dir(t, base, s), ignore_errors=True)
     for f in failed:
         print("[mech_job] FAILED:", f)
-    print(f"[mech_job] {sum(s.output.exists() for s in steps)}/{len(steps)} analyses done", flush=True)
+    print(f"[mech_job] {sum(s.done() for s in steps)}/{len(steps)} analyses done", flush=True)
     return {"failed": failed, "left": left}
 
 

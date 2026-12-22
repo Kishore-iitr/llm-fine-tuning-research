@@ -41,14 +41,14 @@ class Fake:
             return False
         out = mech.expected_output(args)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text("{}")
+        out.write_text(json.dumps({"decoding": mech.PATCH_DECODING}))
         self.peak = max(self.peak, sum(GB[p.parent.name[6:]] for p in self.root.rglob("info.json")))
         return True
 
 
 def test_all_analyses_run_within_the_disk_budget(job, tmp_path):
     _, steps = job
-    assert len(steps) == 2 + 4 * 4 + 4 and len({s.output for s in steps}) == len(steps)
+    assert len(steps) == 4 + 4 * 4 + 4 and len({s.output for s in steps}) == len(steps)
     seen = Fake(tmp_path)
 
     def run(argv):
@@ -72,6 +72,16 @@ def test_resume_builds_only_what_is_left(job, tmp_path):
     again = Fake(tmp_path)
     mech_job.execute(steps, "tiny", run=again)
     assert [c[0] for c in again.calls] == ["cache", "cache", "probe"]
+
+
+def test_patching_with_the_old_decoding_settings_is_redone(job, tmp_path):
+    names, steps = job
+    mech_job.execute(steps, "tiny", run=Fake(tmp_path))
+    old = Path(names["B"]) / "mech" / f"patch_from_{Path(names['Bp']).name}.json"
+    old.write_text('{"same": {}}')  # as the first Kaggle session wrote it
+    again = Fake(tmp_path)
+    assert mech_job.execute(steps, "tiny", run=again) == {"failed": [], "left": 0}
+    assert [(c[0], c[-1]) for c in again.calls] == [("patch", "read")]
 
 
 def test_failed_cache_skips_its_analyses_only(job, tmp_path):
@@ -111,6 +121,9 @@ def test_whole_job_on_the_tiny_model(tmp_path, monkeypatch):
     probes = json.loads((Path(dirs[1]) / "mech" / "probes_arithchain.json").read_text())
     assert "read/units" in probes["probes"] and probes["op_swap"]["results"]
     assert not list((tmp_path / "caches").rglob("*.npz"))
+    for f, pos in (("patch_from_", "read"), ("patch_value_from_", "value")):
+        d = json.loads((Path(dirs[0]) / "mech" / f"{f}{Path(dirs[1]).name}.json").read_text())
+        assert d["position"] == pos and d["same"]["summary"]["n"] and d["counterfactual"]["summary"]["n"]
 
 
 def test_notebook_4_passes_run_folders_to_evaluate():

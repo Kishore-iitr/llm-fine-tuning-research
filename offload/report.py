@@ -118,6 +118,8 @@ def mech_verdicts(runs_dir) -> dict:
             entry[p.stem[len("probes_"):]] = probe_verdicts(_load(p))
         for p in sorted(d.glob("patch_from_*.json")):
             entry[f"used_from_{p.stem[len('patch_from_'):]}"] = patch_verdict(_load(p))
+        for p in sorted(d.glob("patch_value_from_*.json")):
+            entry[f"used_from_{p.stem[len('patch_value_from_'):]} (before the first digit)"] = patch_verdict(_load(p))
         for p in sorted(d.glob("cka_vs_*.json")):
             entry[p.stem] = _load(p)
         for p in sorted(d.glob("lens_*.json")):
@@ -156,6 +158,8 @@ def mech_markdown(v: dict) -> str:
                 + (f"{_yn(nc['pass'])}: {_f(nc['member_accuracy'])}; {_f(nc['both_correct'])} / "
                    f"{_f(nc['same_prediction'])}" if nc else "–") + " | "
                 + (f"{_yn(ow['pass'])}: {_f(ow['before'])} → {_f(ow['after'])}" if ow else "–") + " |")
+    lines += ["", "Patching at the read position, and just before the result's first digit where marked: there the last "
+              "layers hold the next-token prediction, so read the layer at which the whole value starts to move."]
     lines += ["", "| receiver | donor | used | same: baseline → best (layer) | counterfactual transfer (layer) |",
               "|---|---|---|---|---|"]
     for run, e in v.items():

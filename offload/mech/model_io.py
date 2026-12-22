@@ -67,6 +67,31 @@ def patch(model, layer: int, position: int, vector):
         h.remove()
 
 
+@contextmanager
+def patch_rows(model, layers: list, position: int, vectors):
+    """:func:`patch` for a batch of copies of one prompt: row i gets ``vectors[i]`` after
+    ``layers[i]``; a row whose layer is None is left alone."""
+    hooks = []
+    for L in sorted({x for x in layers if x is not None}):
+        rows = [i for i, x in enumerate(layers) if x == L]
+
+        def hook(module, inputs, output, rows=rows):
+            hs = _hidden(output)
+            if hs.shape[1] <= position:
+                return output
+            hs = hs.clone()
+            for i in rows:
+                hs[i, position, :] = vectors[i].to(device=hs.device, dtype=hs.dtype)
+            return (hs,) + tuple(output[1:]) if isinstance(output, tuple) else hs
+
+        hooks.append(layer_module(model, L).register_forward_hook(hook))
+    try:
+        yield
+    finally:
+        for h in hooks:
+            h.remove()
+
+
 def device_of(model):
     return next(model.parameters()).device
 
@@ -123,16 +148,24 @@ def logit_lens(model, vectors, targets) -> dict:
 
 def greedy_continue(model, tokenizer, input_ids: list[int], max_new_tokens: int = 12, patch_spec=None) -> str:
     """Greedy continuation, optionally with one residual patch ``(layer, position, vector)``."""
+    if patch_spec is None:
+        return greedy_continue_rows(model, tokenizer, input_ids, [None], [None], len(input_ids) - 1, max_new_tokens)[0]
+    L, position, v = patch_spec
+    return greedy_continue_rows(model, tokenizer, input_ids, [L], [v], position, max_new_tokens)[0]
+
+
+def greedy_continue_rows(model, tokenizer, input_ids: list[int], layers: list, vectors: list, position: int,
+                         max_new_tokens: int = 12) -> list[str]:
+    """Greedy continuations of one prompt in one batch, row i patched at ``layers[i]`` (None: not
+    patched).  The sampling defaults of the model's generation_config are switched off: Qwen2.5's
+    repetition penalty of 1.1 would otherwise push the model away from digits already in the prompt."""
     import torch
 
-    ids = torch.tensor([input_ids], device=device_of(model))
-    kw = dict(max_new_tokens=max_new_tokens, do_sample=False, temperature=None, top_p=None, top_k=None,
-              attention_mask=torch.ones_like(ids),
-              pad_token_id=tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id)
-    with torch.no_grad():
-        if patch_spec is None:
-            out = model.generate(input_ids=ids, **kw)
-        else:
-            with patch(model, *patch_spec):
-                out = model.generate(input_ids=ids, **kw)
-    return tokenizer.decode(out[0, len(input_ids):], skip_special_tokens=True, clean_up_tokenization_spaces=False)
+    ids = torch.tensor([input_ids] * len(layers), device=device_of(model))
+    with torch.no_grad(), patch_rows(model, layers, position, vectors):
+        out = model.generate(
+            input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=max_new_tokens, do_sample=False,
+            temperature=None, top_p=None, top_k=None, repetition_penalty=1.0,
+            pad_token_id=tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id)
+    return [tokenizer.decode(o[len(input_ids):], skip_special_tokens=True, clean_up_tokenization_spaces=False)
+            for o in out]

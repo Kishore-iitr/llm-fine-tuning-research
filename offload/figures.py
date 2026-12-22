@@ -318,10 +318,10 @@ def fig_probes(runs: dict[str, Path], out: Path, set_name: str = "arithchain", t
     return _save(fig, out, f"probes_{set_name}{tag}")
 
 
-def fig_patching(receiver: Path, donors: list[str], out: Path, tag: str = "") -> list[Path]:
+def fig_patching(receiver: Path, donors: list[str], out: Path, tag: str = "", prefix: str = "patch_from_") -> list[Path]:
     """B's phantom-interpreter accuracy after patching each layer's read-position state from
     a donor (same problem), and counterfactual transfer (donor = op-swapped partner)."""
-    res = {d: _load(receiver / "mech" / f"patch_from_{d}.json") for d in donors}
+    res = {d: _load(receiver / "mech" / f"{prefix}{d}.json") for d in donors}
     res = {d: v for d, v in res.items() if v}
     if not res:
         return []
@@ -418,4 +418,5 @@ def all_figures(analysis: dict, runs_dir: Path, out: Path, mech_model: str = "qw
         if "B" in mech:
             donors = [mech[c].name for c in ("Bp", "A") if c in mech]
             paths += fig_patching(mech["B"], donors, out)
+            paths += fig_patching(mech["B"], donors, out, tag="_value", prefix="patch_value_from_")
     return paths

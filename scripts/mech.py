@@ -132,6 +132,22 @@ def cmd_probe(args):
     print(f"[mech] {out / f'probes_{args.set}.json'}")
 
 
+PATCH_DECODING = "greedy, no repetition penalty"  # results without it used Qwen's default penalty of 1.1
+
+
+def patch_output(out: Path, args) -> Path:
+    name = Path(args.donor).name if args.donor else "self"
+    return out / f"patch_{'value_' if args.position == 'value' else ''}from_{name}.json"
+
+
+def is_done(args) -> bool:
+    """The step's result exists; a patching result must also come from the current decoding settings."""
+    p = expected_output(args)
+    if not p.exists():
+        return False
+    return args.cmd != "patch" or json.loads(p.read_text(encoding="utf-8")).get("decoding") == PATCH_DECODING
+
+
 def cmd_patch(args):
     from offload.mech.patching import patch_experiment
 
@@ -145,7 +161,8 @@ def cmd_patch(args):
         probs, _, _ = load_set(args.set if args.set != "pairs" else "arithchain", args.limit)
         items = [{"receiver": p, "donor": p, "step": k} for p in probs for k in range(min(len(
             [s for s in p["segments"] if s["type"] == "calc"]), args.steps_per_problem))]
-        results["same"] = patch_experiment(receiver, donor, tok, items, r_fmt, d_fmt, layers)
+        results["same"] = patch_experiment(receiver, donor, tok, items, r_fmt, d_fmt, layers,
+                                           position=args.position)
     if args.mode in ("counterfactual", "both"):
         probs, groups, extras = load_set("pairs", args.limit)
         by_pair: dict = {}
@@ -155,15 +172,16 @@ def cmd_patch(args):
         for pid, (a, b) in ((k, v) for k, v in by_pair.items() if len(v) == 2):
             step = extras[a["id"]]["target_step"]
             items += [{"receiver": a, "donor": b, "step": step}, {"receiver": b, "donor": a, "step": step}]
-        results["counterfactual"] = patch_experiment(receiver, donor, tok, items, r_fmt, d_fmt, layers)
-    name = Path(args.donor).name if args.donor else "self"
-    write_json(out / f"patch_from_{name}.json", results)
+        results["counterfactual"] = patch_experiment(receiver, donor, tok, items, r_fmt, d_fmt, layers,
+                                                     position=args.position)
+    dest = patch_output(out, args)
+    write_json(dest, {"decoding": PATCH_DECODING, "position": args.position, **results})
     for mode, r in results.items():
         s = r["summary"]
         print(f"  {mode}: n={s['n']} baseline {s['baseline_accuracy']:.3f} donor {s['donor_accuracy']:.3f}")
         for L, row in s["per_layer"].items():
             print(f"    layer {L:3d} " + " ".join(f"{k} {v:.3f}" for k, v in row.items()))
-    print(f"[mech] {out / f'patch_from_{name}.json'}")
+    print(f"[mech] {dest}")
 
 
 def cmd_cka(args):
@@ -204,7 +222,7 @@ def expected_output(args) -> Path:
     if args.cmd == "lens":
         return run_info(args)[3] / f"lens_{args.set}.json"
     if args.cmd == "patch":
-        return run_info(args, "receiver")[3] / f"patch_from_{Path(args.donor).name}.json"
+        return patch_output(run_info(args, "receiver")[3], args)
     return run_info(args, "a")[3] / f"cka_vs_{Path(args.b).name}_{args.set}.json"
 
 
@@ -231,6 +249,8 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--donor")
             p.add_argument("--mode", choices=["same", "counterfactual", "both"], default="both")
             p.add_argument("--steps-per-problem", type=int, default=2)
+            p.add_argument("--position", choices=["read", "value"], default="read",
+                           help="read: the end of </calc> (A: '='); value: just before the result's first digit")
         if name == "cka":
             p.add_argument("--a", required=True)
             p.add_argument("--b", required=True)
@@ -241,7 +261,7 @@ def main() -> None:
     args = parser().parse_args()
     if args.cmd == "patch" and not args.donor:
         args.donor = args.receiver
-    if args.skip_existing and expected_output(args).exists():
+    if args.skip_existing and is_done(args):
         print(f"[skip] {args.cmd}: {expected_output(args)} exists")
         return
     {"cache": cmd_cache, "probe": cmd_probe, "patch": cmd_patch, "cka": cmd_cka, "lens": cmd_lens}[args.cmd](args)

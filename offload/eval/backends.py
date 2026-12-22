@@ -41,6 +41,20 @@ def _truncate_at_stop(text: str, stops: list[str]) -> tuple[str, str | None]:
     return text[: best[0]], best[1]
 
 
+def tokenizer_source(model_path: str, adapter_path: str | None) -> str:
+    """Where to load an adapter's tokenizer from.  Adapters saved during training
+    (``<run>/adapters/stepN``) have no tokenizer files: use the finished run's (``<run>/model``),
+    else the base model's (training never changes the tokenizer)."""
+    from pathlib import Path
+
+    if adapter_path:
+        a = Path(adapter_path)
+        for d in (a, a.parent.parent / "model"):
+            if (d / "tokenizer_config.json").exists():
+                return str(d)
+    return model_path
+
+
 class HFBackend:
     def __init__(self, model, tokenizer, device=None):
         import torch
@@ -59,7 +73,7 @@ class HFBackend:
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        tok = AutoTokenizer.from_pretrained(tokenizer_path or adapter_path or model_path)
+        tok = AutoTokenizer.from_pretrained(tokenizer_path or tokenizer_source(model_path, adapter_path))
         from offload.hardware import auto_dtype_name
 
         torch_dtype = getattr(torch, auto_dtype_name(device) if dtype == "auto" else dtype)
@@ -110,6 +124,7 @@ class HFBackend:
             pad_token_id=tok.pad_token_id if tok.pad_token_id is not None else self.eos_ids[0],
             logits_processor=procs,
             stopping_criteria=StoppingCriteriaList([StopOnStrings()]),
+            repetition_penalty=1.0,  # Qwen's generation_config sets 1.1; vLLM runs do not apply it
         )
         if req.temperature and req.temperature > 0:
             kw.update(do_sample=True, temperature=req.temperature, top_p=req.top_p, top_k=0)
@@ -150,7 +165,7 @@ class VLLMBackend:
         if dtype == "auto":
             dtype = auto_dtype_name("cuda")
 
-        self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_path or adapter_path or model_path)
+        self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_path or tokenizer_source(model_path, adapter_path))
         self.llm = LLM(
             model=model_path,
             tokenizer=tokenizer_path or model_path,
@@ -243,5 +258,5 @@ def merge_adapter(model_path: str, adapter_path: str, out_dir: str, dtype: str =
     model = AutoModelForCausalLM.from_pretrained(model_path, dtype=getattr(torch, dtype))
     model = PeftModel.from_pretrained(model, adapter_path).merge_and_unload()
     model.save_pretrained(out_dir)
-    AutoTokenizer.from_pretrained(adapter_path).save_pretrained(out_dir)
+    AutoTokenizer.from_pretrained(tokenizer_source(model_path, adapter_path)).save_pretrained(out_dir)
     return out_dir
