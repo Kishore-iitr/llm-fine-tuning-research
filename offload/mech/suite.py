@@ -6,7 +6,7 @@ from __future__ import annotations
 import numpy as np
 
 from offload.mech.cache import PLACES, digit_labels
-from offload.mech.probes import PROBES, copy_baseline, cross_val, op_swap_test, shuffled_null
+from offload.mech.probes import PROBES, copy_baseline, cross_val_layers, op_swap_test, shuffled_null
 from offload.mech.projection import ownership_test, projection_test
 
 
@@ -33,7 +33,7 @@ def probe_suite(cache: dict, kinds=("read", "operand1", "after"), places=("units
             if len(idx) < min_rows:
                 continue
             H = cache["H"][kind][idx].astype(np.float32)
-            res = {p: [cross_val(H[:, li], y[idx], groups[idx], p) for li in layers] for p in probes}
+            res = cross_val_layers(H[:, layers], y[idx], groups[idx], probes)
             best = int(np.argmax([r["accuracy"] for r in res["circular"]]))
             res["best_layer"] = cache["layers"][layers[best]]
             res["null_at_best"] = shuffled_null(H[:, layers[best]], y[idx], groups[idx], "circular", null_perms)
@@ -51,8 +51,8 @@ def probe_suite(cache: dict, kinds=("read", "operand1", "after"), places=("units
     idx, y = _rows(cache, "operand0", 0, ops0)
     if len(idx) >= min_rows:
         H = cache["H"]["operand0"][idx].astype(np.float32)
-        out["controls"]["operand0_own_units"] = [cross_val(H[:, li], y[idx], groups[idx], "circular")["accuracy"]
-                                                 for li in layers]
+        out["controls"]["operand0_own_units"] = [
+            r["accuracy"] for r in cross_val_layers(H[:, layers], y[idx], groups[idx], ("circular",))["circular"]]
 
     # covariance-projection test at the best read layer: target = result units digit,
     # control = first operand's units digit
