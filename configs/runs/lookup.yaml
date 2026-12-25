@@ -1,9 +1,9 @@
-# Lookup arm (second skill, a generality check): the A / B / B' contrast with a lookup tool on
+# Lookup arm (second skill, a generality check): the A / Bw / B' contrast with a lookup tool on
 # two-hop factual questions (offload/lookup).  Qwen2.5-1.5B, 3 seeds; evaluate under D1-D5 on the
 # held-out lookup test set (scripts/evaluate.py --test-sets lookup; results in eval_lookup/).
 # Needs data/processed/lookup/{train,val,test,facts}.jsonl from the known-facts filter (notebook 09).
 grid:
   - models: [qwen2.5-1.5b]
     datasets: [lookup]
-    conditions: [A, B, Bp]
+    conditions: [A, Bw, Bp]
     seeds: [0, 1, 2]

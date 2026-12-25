@@ -170,7 +170,7 @@ class NativeProtocol:
 
 
 def get_protocol(name: str, tokenizer=None):
-    if name in ("calc", "A", "B", "Bp"):
+    if name in ("calc", "A", "B", "Bw", "Bp"):
         return CalcProtocol()
     if name in ("program", "C"):
         return ProgramProtocol()

@@ -1,9 +1,10 @@
-# Second family and weaker model: Llama-3.2-1B and SmolLM2-1.7B, A/B/B' on GSM8K and ArithChain,
-# 3 seeds.  The same runs as in main.yaml (same names).
+# Second family and weaker model: Llama-3.2-1B and SmolLM2-1.7B, A/Bw/B' on GSM8K and ArithChain,
+# 3 seeds.  Bw: the whole tool output is masked, tags included (offload/formats.py).
+# The same runs as in main.yaml (same names).
 defaults:
   require_programs: true
 grid:
   - models: [llama3.2-1b, smollm2-1.7b]
     datasets: [gsm8k, arithchain]
-    conditions: [A, B, Bp]
+    conditions: [A, Bw, Bp]
     seeds: [0, 1, 2]

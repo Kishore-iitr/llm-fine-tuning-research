@@ -6,7 +6,7 @@ Reads ``runs/<name>/run.json`` and ``runs/<name>/eval/<test set>/<D>/scored.json
 
 A *family* is (model, training dataset, LoRA or full fine-tuning, inline or
 native format).  Within a family and for each (test set, deployment), Holm's
-correction runs over the planned pairs that are present: A-B, B-B', A-B', B-C
+correction runs over the planned pairs that are present: A-B, B-B', A-B', B-C, A-Bw, Bw-B', B-Bw
 (and their native analogues) plus the base model against every adapter.
 Mixtures appear in the tables but not in the Holm family; recovery runs go into
 the recovery curve.
@@ -23,9 +23,9 @@ from offload.data.io import read_jsonl
 from offload.eval.metrics import adoption
 from offload.stats import compare_conditions, seed_summary
 
-INLINE_PAIRS = [("A", "B"), ("B", "Bp"), ("A", "Bp"), ("B", "C")]
+INLINE_PAIRS = [("A", "B"), ("B", "Bp"), ("A", "Bp"), ("B", "C"), ("A", "Bw"), ("Bw", "Bp"), ("B", "Bw")]
 NATIVE_PAIRS = [("nA", "nB"), ("nB", "nBp"), ("nA", "nBp")]
-TRAINED = ["A", "B", "Bp", "C", "M-1", "M-5", "M-25", "M-50", "nA", "nB", "nBp"]
+TRAINED = ["A", "B", "Bw", "Bp", "C", "M-1", "M-5", "M-25", "M-50", "nA", "nB", "nBp"]
 
 
 def discover_runs(runs_dir) -> list[dict]:

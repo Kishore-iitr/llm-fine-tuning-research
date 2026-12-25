@@ -6,7 +6,8 @@ writes at test time (``<result>…</result>``, the program's output block, or a
 native tool turn).  Inside an inline runtime span only the *value* (``24`` in
 ``<result>24</result>``, the printed output inside the output fence) is masked
 in B and C; the tags are trained, so the model learns to open the result block
-itself.  A native tool turn has no clean value-only equivalent (the wrapper is
+itself.  Bw masks the whole span, tags included (``mask_runtime = MASK_ALL``).
+A native tool turn has no clean value-only equivalent (the wrapper is
 another role's header), so the whole tool turn is the masked value there.
 B' (and nA, nB') train on everything.
 
@@ -27,20 +28,20 @@ How the mask is built
 3. A token is a *runtime token* iff its character range lies inside a runtime
    span, and a *value token* iff it lies inside the value part of one.  Labels
    are ``-100`` for every token outside the assistant turn, and for value tokens
-   when the condition masks them.
+   (in Bw: all runtime tokens) when the condition masks them.
    The end-of-turn token after the assistant text keeps its label so the model
    learns to stop.
 
 Every built example is self-checked (:func:`check_example`): the runtime
 tokens decode exactly to the runtime spans and the value tokens to the values,
 no token crosses a span or value boundary, and the masked set is exactly the
-value tokens (B, C) or empty (B').
+value tokens (B, C), exactly the runtime tokens (Bw) or empty (B').
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from offload.formats import OUT_CLOSE, OUT_OPEN, RESULT_CLOSE, RESULT_OPEN
+from offload.formats import MASK_ALL, OUT_CLOSE, OUT_OPEN, RESULT_CLOSE, RESULT_OPEN
 from offload.prompts import TEMPLATE_KWARGS
 
 # (open, close) wrappers of inline runtime blocks; the text between them is the value
@@ -148,7 +149,7 @@ class Example:
     offsets: list[tuple[int, int]]
     runtime_char_spans: list[tuple[int, int]]  # global character spans
     assistant_start: int  # char offset of the assistant content
-    mask_runtime: bool  # True: value tokens get no loss
+    mask_runtime: bool | str  # True: value tokens get no loss; MASK_ALL: no runtime token does
     value_mask: list[bool] = field(default_factory=list)  # runtime value tokens (the masked set in B)
     value_char_spans: list[tuple[int, int]] = field(default_factory=list)
 
@@ -162,10 +163,10 @@ def build_example(
     user: str,
     assistant: str,
     runtime_spans: list[tuple[int, int]],
-    mask_runtime: bool,
+    mask_runtime: bool | str,
     check: bool = True,
 ) -> Example:
-    """Inline formats (A, B, B', C, mixtures)."""
+    """Inline formats (A, B, Bw, B', C, mixtures)."""
     prompt = render_prompt(tokenizer, system, user)
     msgs = [
         {"role": "system", "content": system},
@@ -200,16 +201,17 @@ def build_example(
     return ex
 
 
-def _labels_from_encoding(enc: Encoded, char_spans, a_start: int, a_end: int, mask_runtime: bool) -> Example:
+def _labels_from_encoding(enc: Encoded, char_spans, a_start: int, a_end: int, mask_runtime: bool | str) -> Example:
     labels, rmask, amask, vmask = [], [], [], []
     for tid, (s, e), kind, val in zip(enc.input_ids, enc.offsets, enc.kinds, enc.values):
         in_asst = kind in ("model", "runtime", "eot") and s >= a_start and e <= a_end
         is_rt = any(s >= a and e <= b for a, b in char_spans) and e > s
         is_val = is_rt and val and any(s >= a and e <= b for a, b in enc.value_bounds)
+        masked = is_rt if mask_runtime == MASK_ALL else is_val and mask_runtime
         rmask.append(is_rt)
         amask.append(in_asst)
         vmask.append(is_val)
-        labels.append(IGNORE if (not in_asst or (is_val and mask_runtime)) else tid)
+        labels.append(IGNORE if (not in_asst or masked) else tid)
     return Example(
         input_ids=enc.input_ids,
         labels=labels,
@@ -253,9 +255,12 @@ def check_example(tokenizer, ex: Example) -> None:
     # 3. every runtime token is inside the assistant turn
     if any(r and not a for r, a in zip(ex.runtime_mask, ex.assistant_mask)):
         raise MaskError("runtime token outside the assistant turn")
-    # 4. the masked assistant tokens are exactly the value tokens (B, C) or none (B')
+    # 4. the masked assistant tokens are exactly the value tokens (B, C), the runtime tokens (Bw) or none (B')
     masked_asst = [a and lab == IGNORE for a, lab in zip(ex.assistant_mask, ex.labels)]
-    if ex.mask_runtime:
+    if ex.mask_runtime == MASK_ALL:
+        if masked_asst != ex.runtime_mask:
+            raise MaskError("masked assistant tokens differ from the runtime tokens")
+    elif ex.mask_runtime:
         if masked_asst != ex.value_mask:
             raise MaskError("masked assistant tokens differ from the value tokens")
     elif any(masked_asst):

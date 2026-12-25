@@ -388,12 +388,12 @@ def load_split(data_dir, split_name: str) -> list[dict]:
 
 
 def training_examples(condition: str, data_dir, split: str = "train", limit: int | None = None) -> list[dict]:
-    """Examples for A, B or Bp on the lookup questions (same dict layout as offload.data.build)."""
+    """Examples for A, B, Bw or Bp on the lookup questions (same dict layout as offload.data.build)."""
     from offload.formats import get_condition
 
     cond = get_condition(condition)
     if cond.fmt not in ("A", "B"):
-        raise ValueError(f"the lookup arm has A, B and B' only (got {condition})")
+        raise ValueError(f"the lookup arm has A, B, Bw and B' only (got {condition})")
     rows = load_split(data_dir, split)
     if limit:
         rows = rows[:limit]

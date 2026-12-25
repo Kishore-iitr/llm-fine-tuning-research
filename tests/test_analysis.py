@@ -41,6 +41,11 @@ def test_analysis_end_to_end(tmp_path):
     assert planned_pairs({"A", "B", "Bp", "base"}) == [("A", "B"), ("B", "Bp"), ("A", "Bp"),
                                                         ("base", "A"), ("base", "B"), ("base", "Bp")]
 
+    # without a B run Bw takes its place; with both, the two masks are compared as well
+    assert planned_pairs({"A", "Bw", "Bp"}) == [("A", "Bp"), ("A", "Bw"), ("Bw", "Bp")]
+    assert planned_pairs({"A", "B", "Bw", "Bp"}) == [("A", "B"), ("B", "Bp"), ("A", "Bp"), ("A", "Bw"),
+                                                     ("Bw", "Bp"), ("B", "Bw")]
+
     res = analyze(tmp_path, ["gsm8k"], ["D1", "D4"], passk_ks=(), n_resamples=2000)
     e = res["families"]["m__gsm8k__lora__inline"]["gsm8k/D4/accuracy"]
     assert set(e["table"]) == {"A", "B", "Bp", "base"}

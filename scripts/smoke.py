@@ -39,7 +39,7 @@ def main() -> None:
     ap.add_argument("--train-limit", type=int, default=32, help="training problems per run")
     ap.add_argument("--problems", type=int, default=20)
     ap.add_argument("--max-new-tokens", type=int, default=48)
-    ap.add_argument("--conditions", nargs="+", default=["A", "B", "Bp"])
+    ap.add_argument("--conditions", nargs="+", default=["A", "B", "Bw", "Bp"])
     ap.add_argument("--keep", action="store_true", help="keep an existing output directory")
     args = ap.parse_args()
 
@@ -111,6 +111,11 @@ def main() -> None:
                        and 0 < bp["value_tokens"] < bp["runtime_tokens"],
                        f"B {b['loss_tokens']}, B' {bp['loss_tokens']}, value {bp['value_tokens']}, "
                        f"runtime {bp['runtime_tokens']}"))
+    if "Bw" in stats and "Bp" in stats:
+        w, bp = stats["Bw"], stats["Bp"]
+        checks.append(("Bw's loss tokens = B''s minus exactly the runtime tokens (tags masked)",
+                       w["loss_tokens"] == bp["loss_tokens"] - bp["runtime_tokens"],
+                       f"Bw {w['loss_tokens']}, B' {bp['loss_tokens']}, runtime {bp['runtime_tokens']}"))
 
     # 3. evaluate ----------------------------------------------------------------
     print("[smoke] 3/4 evaluation under", DEPLOYMENTS)

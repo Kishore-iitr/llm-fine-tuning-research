@@ -198,7 +198,7 @@ def test_lookup_mask_invariants_on_every_tokenizer(tokenizers, lookup_data, name
 
     tok = tokenizers[name]
     d = lookup_data["dir"]
-    for cond in ("A", "B", "Bp"):
+    for cond in ("A", "B", "Bw", "Bp"):
         exs = training_examples("lookup", cond, d, limit=60)
         assert len(exs) == 60 and all(e["system"] == LOOKUP_PROMPT for e in exs)
         for e in exs:
@@ -216,6 +216,9 @@ def test_lookup_mask_invariants_on_every_tokenizer(tokenizers, lookup_data, name
                 trained = tok.decode([t for t, lab, r in zip(ex.input_ids, ex.labels, ex.runtime_mask)
                                       if r and lab != -100])
                 assert trained.count("<result>") == 2 and trained.count("</result>") == 2
+            elif cond == "Bw":  # both result blocks are masked, tags included
+                assert masked == [t for t, r in zip(ex.input_ids, ex.runtime_mask) if r]
+                assert tok.decode(masked).count("<result>") == tok.decode(masked).count("</result>") == 2
             else:  # B' trains on everything
                 assert masked == []
     with pytest.raises(ValueError):

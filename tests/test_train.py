@@ -149,7 +149,7 @@ def test_gpu_recipe_is_fp16_everywhere_with_the_same_effective_batch():
 def test_parts_split_a_job_across_sessions_without_overlap():
     from offload.config import load_runs, part, run_cost, split_parts
 
-    for name in ("pilot", "core", "extras", "family2", "scale"):
+    for name in ("pilot", "core", "extras", "family2", "scale", "lookup", "mask_check"):
         runs = load_runs(f"configs/runs/{name}.yaml")
         for n in (1, 2, 3):
             ps = split_parts(runs, n)
@@ -165,6 +165,20 @@ def test_parts_split_a_job_across_sessions_without_overlap():
                         assert parent in names and names.index(parent) < names.index(r.name)
         assert [r.name for r in part(runs, "2/2")] == [r.name for r in split_parts(runs, 2)[1]]
         assert part(runs, None) == runs
+
+
+def test_run_lists_use_the_corrected_mask_where_nothing_was_trained_yet():
+    from offload.config import load_model, load_runs
+
+    conds = {n: sorted({r.condition for r in load_runs(f"configs/runs/{n}.yaml")})
+             for n in ("core", "family2", "scale", "lookup", "mask_check")}
+    assert conds["core"] == ["A", "B", "Bp", "C", "recovery"]  # finished runs keep their name and mask
+    assert conds["family2"] == conds["scale"] == conds["lookup"] == ["A", "Bp", "Bw"]
+    assert conds["mask_check"] == ["Bw"] and len(load_runs("configs/runs/mask_check.yaml")) == 3
+    main = {r.name for r in load_runs("configs/runs/main.yaml")}
+    for n in ("pilot", "core", "extras", "family2", "mask_check"):
+        assert {r.name for r in load_runs(f"configs/runs/{n}.yaml")} <= main, n
+    assert load_model("llama3.2-1b")["path"] == "unsloth/Llama-3.2-1B-Instruct"  # not gated
 
 
 def test_job_runner_passes_the_part_and_reruns_deferred_recovery(tmp_path, monkeypatch):

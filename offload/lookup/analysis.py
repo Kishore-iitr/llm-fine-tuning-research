@@ -1,5 +1,5 @@
 """The lookup arm as its own analysis family: per-deployment tables (seed mean and range) and the
-planned comparisons A-B, B-B', A-B' with Holm, plus secondary metrics.  The base model appears in
+planned comparisons A-B, B-B', A-B' (and the same with Bw for B) with Holm, plus secondary metrics.  The base model appears in
 the tables, not in the Holm family.
 
 Reads ``runs/<run>/eval_lookup/lookup/<D>/scored.jsonl``; :func:`offload.analysis.discover_runs`
@@ -16,7 +16,7 @@ from offload.analysis import load_scores, load_summary
 from offload.lookup.evaluate import EVAL_DIR, TEST_SET
 from offload.stats import compare_conditions, seed_summary
 
-PAIRS = [("A", "B"), ("B", "Bp"), ("A", "Bp")]
+PAIRS = [("A", "B"), ("B", "Bp"), ("A", "Bp"), ("A", "Bw"), ("Bw", "Bp")]
 SECONDARY = ["accuracy", "unreadable_rate", "mean_tokens", "truncation_rate", "mean_calls", "phantom_call_rate",
              "phantom_tagged_rate", "phantom_lookup_accuracy", "leak_rate", "silent_override_rate", "recall_rate"]
 

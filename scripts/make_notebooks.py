@@ -273,18 +273,18 @@ print("".join(open(f"{WORK}/logs/mech/recovery_ckpts.log", encoding="utf-8").rea
         setup(), *job("configs/runs/extras.yaml", ""),
     ]
     nb["06_second_family"] = [
-        md("# Job 6: Llama-3.2-1B + SmolLM2-1.7B, A/B/B' on GSM8K + ArithChain, 3 seeds (~72 T4-hours: run it "
+        md("# Job 6: Llama-3.2-1B + SmolLM2-1.7B, A/Bw/B' on GSM8K + ArithChain, 3 seeds (~60 T4-hours: run it "
            "several times)\n\n" + settings() + """
 
-`meta-llama/Llama-3.2-1B-Instruct` is gated: accept its licence on huggingface.co with the account whose token
-is in `HF_TOKEN`, or set the model path in `configs/models/llama3.2-1b.yaml` to the ungated mirror
-`unsloth/Llama-3.2-1B-Instruct` and push that change to GitHub. Rerun until the status cell shows all runs done (36/36 with one account)."""),
-        setup(), *job("configs/runs/family2.yaml", "--base-model llama3.2-1b smollm2-1.7b"),
+`Bw` is B with the whole tool output masked, the `<result>` tags included; it replaces B here. Llama comes from
+the ungated mirror `unsloth/Llama-3.2-1B-Instruct` (the same weights), so no licence request is needed.
+Rerun until the status cell shows all runs done (36/36 with one account)."""),
+        setup(), *job("configs/runs/family2.yaml", "--teacher-forced --base-model llama3.2-1b smollm2-1.7b"),
     ]
     nb["07_scale_3b"] = [
-        md("# Job 7 (optional): Qwen2.5-3B scale check, A/B/B' on GSM8K, 3 seeds (~34 T4-hours)\n\n"
+        md("# Job 7 (optional): Qwen2.5-3B scale check, A/Bw/B' on GSM8K, 3 seeds (~34 T4-hours)\n\n"
            + settings() + "\n\nRerun until the status cell shows all runs done (9/9 with one account)."),
-        setup(), *job("configs/runs/scale.yaml", "--base-model qwen2.5-3b"),
+        setup(), *job("configs/runs/scale.yaml", "--teacher-forced --base-model qwen2.5-3b"),
     ]
     nb["08_report"] = [
         md("# Report: analysis, paper tables, verdicts and figures from everything on the Hub (CPU, minutes)\n\n"
@@ -305,7 +305,7 @@ print(hub.HubSync(repo, WORK, include=("results",)).push(settle=0), "files pushe
         code('print(open(f"{WORK}/results/final/report/mech.md", encoding="utf-8").read())'),
     ]
     nb["09_lookup"] = [
-        md("# Job 9: lookup arm (second skill), A/B/B' with a lookup tool on two-hop factual questions, "
+        md("# Job 9: lookup arm (second skill), A/Bw/B' with a lookup tool on two-hop factual questions, "
            f"3 seeds ({LOOKUP_HOURS} T4-hours)\n\n" + settings() + """
 
 A generality check of the main result with a second tool (offload/lookup). **Step 1** runs once, in one place:
@@ -319,6 +319,15 @@ then start part `2/2`. Rerun until the status cell shows 9/9 (with one account).
         code(LOOKUP_JOB),
         code(LOGS),
         code(LOOKUP_STATUS),
+    ]
+    nb["10_mask_check"] = [
+        md("# Job 10: mask check - Qwen2.5-1.5B, Bw on ArithChain, 3 seeds (~5-6 T4-hours, one session)\n\n"
+           + settings() + """
+
+`Bw` is B with the whole tool output masked, the `<result>` tags included. The last cell compares it with the
+core grid's A, B and B' runs (Job 3) on single arithmetic steps and on D2 / D4 accuracy."""),
+        setup(), *job("configs/runs/mask_check.yaml", "--teacher-forced"),
+        code("!{sys.executable} -I -X utf8 scripts/mask_check.py --runs-dir {WORK}/runs --hub"),
     ]
     return nb
 
@@ -365,8 +374,9 @@ TABLE = [("01_programs_and_checks", "once (~2-3 h on T4 x2; ~4-5 h on one T4)"),
          ("03_core", "~44 T4-hours: rerun until 33/33"),
          ("04_recovery_and_mech", "~5-10 T4-hours, once 03 has trained its runs (its evaluation can still be running)"),
          ("05_mixtures_native", "~46 T4-hours: rerun until 21/21"),
+         ("10_mask_check", "~5-6 T4-hours, once 03 is done: rerun until 3/3"),
          ("09_lookup", "~5-10 T4-hours (+ ~15 min once for the filter): rerun until 9/9"),
-         ("06_second_family", "~72 T4-hours: rerun until 36/36"),
+         ("06_second_family", "~60 T4-hours: rerun until 36/36"),
          ("07_scale_3b", "optional, ~34 T4-hours: rerun until 9/9; the first thing to drop if time runs short"),
          ("08_report", "CPU, minutes; any time")]
 
@@ -394,10 +404,10 @@ bigger micro-batch. "T4-hours" below are hours on one T4; Kaggle's T4 x2 halves 
 | # | notebook | open in Colab | time |
 |---|---|---|---|
 """ + "".join(f"| {i} | {n} | [open]({COLAB}{n}.ipynb) | {t} |\n" for i, (n, t) in enumerate(TABLE, 1)) + """
-Run them in the table's order: core (1-4), mixtures/native (5), the lookup arm (9), the second family (6),
+Run them in the table's order: core (1-4), mixtures/native (5), the mask check (10), the lookup arm (9), the second family (6),
 then the optional 3B scale check (7), which is the first thing to drop if time runs short.
 
-**Two accounts (or Kaggle + Colab) at once:** in notebooks 2, 3, 5, 6, 7 and 9 set `PART = "1/2"` in one place
+**Two accounts (or Kaggle + Colab) at once:** in notebooks 2, 3, 5, 6, 7, 9 and 10 set `PART = "1/2"` in one place
 and `PART = "2/2"` in the other; each does a different half of the runs (KAGGLE.md, "Two sessions at once").
 In notebook 9, start part `2/2` only after part `1/2` has printed its filter report.
 Notebooks 1 and 4 run in one place only.

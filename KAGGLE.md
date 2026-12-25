@@ -1,6 +1,6 @@
 # Running the GPU stages on Google Colab or Kaggle
 
-**Notebooks:** `notebooks/01_…08_*.ipynb` (made by `scripts/make_notebooks.py`; order and Colab links in `notebooks/README.md`). The same notebooks run on Google Colab, on Kaggle and on any Linux GPU machine; the first cell finds out where it is. Each one clones the code from GitHub and keeps all its state on the Hugging Face Hub, so **a crashed, disconnected or timed-out session continues when you run the same notebook again**, on either platform. Never run the same notebook in two places at once.
+**Notebooks:** `notebooks/01_…10_*.ipynb` (made by `scripts/make_notebooks.py`; order and Colab links in `notebooks/README.md`). The same notebooks run on Google Colab, on Kaggle and on any Linux GPU machine; the first cell finds out where it is. Each one clones the code from GitHub and keeps all its state on the Hugging Face Hub, so **a crashed, disconnected or timed-out session continues when you run the same notebook again**, on either platform. Never run the same notebook in two places at once.
 
 Nothing here has run on a GPU yet (this laptop's 4 GB RTX 3050 is too small for the study). The first cell of every job is a check (`scripts/kaggle_check.py env`), so problems show up in the first minutes, not hours in.
 
@@ -58,7 +58,7 @@ Full fine-tuning does not fit a 16 GB T4: fp32 master weights plus AdamW states 
 
 1. **Code:** the notebooks clone https://github.com/Kishore-iitr/llm-fine-tuning-research (the code and `data/processed/`). A change takes effect in the next session once it is pushed there.
 2. **Hugging Face:** create a token with **write** access (huggingface.co → Settings → Access Tokens). In each Kaggle notebook add it as the secret `HF_TOKEN` (Add-ons → Secrets) and tick it for that notebook. The first job creates a private dataset repo `<your HF user>/offload-study` (another name: set `HF_REPO` in the notebook's first cell).
-3. Your Kaggle account needs phone verification, both for GPU and for internet access in notebooks. Models download from the Hub (Qwen2.5 and Qwen2.5-Coder are not gated; Llama-3.2 is, see Job 6).
+3. Your Kaggle account needs phone verification, both for GPU and for internet access in notebooks. Models download from the Hub (none is gated: Llama-3.2 comes from the mirror `unsloth/Llama-3.2-1B-Instruct`, the same weights).
 
 Nothing is uploaded to Kaggle and no notebook takes another notebook's output as input. (`scripts/kaggle_bundle.py` still builds the old zip bundles if you prefer Kaggle datasets.)
 
@@ -82,7 +82,7 @@ The repo mirrors `/kaggle/working` (`offload/hub.py`):
 
 ## Two sessions at once (two accounts, or Kaggle + Colab)
 
-Every run-list notebook (2, 3, 5, 6, 7, 9) has `PART = "1/1"` in its job cell. To finish a job about twice as fast, run the same notebook in two places at the same time with `PART = "1/2"` in one and `PART = "2/2"` in the other (`kaggle_job.py --part`, `offload.config.split_parts`):
+Every run-list notebook (2, 3, 5, 6, 7, 9, 10) has `PART = "1/1"` in its job cell. To finish a job about twice as fast, run the same notebook in two places at the same time with `PART = "1/2"` in one and `PART = "2/2"` in the other (`kaggle_job.py --part`, `offload.config.split_parts`):
 
 * the split depends on the run list alone, so both sessions agree on it; every run is in exactly one part, the parts are balanced by rough cost, and each recovery run is in the same part as the B run it starts from;
 * each part pulls only its own runs, writes its own logs (`logs/core_part1of2/`, …) and results, and resumes on its own: rerun each account's notebook with the same `PART` until its status cell shows its part done;
@@ -174,10 +174,11 @@ These come from `scripts/estimate_gpu_hours.py`. Rerun it with your measured thr
 | **Core total** (`configs/runs/core.yaml` + C + base + mech) | 33 | **≈ 33** | **≈ 65** |
 | Mixtures M-1/5/25/50 × 3 seeds | 12 | 12 | 23 |
 | Native `<tool_call>` format × 3 seeds | 9 | 11 | 22 |
-| Llama-3.2-1B + SmolLM2-1.7B, GSM8K + ArithChain × 3 seeds | 36 | 36 | 72 |
+| Llama-3.2-1B + SmolLM2-1.7B, A/Bw/B′ on GSM8K + ArithChain × 3 seeds | 36 | 36 | 72 |
+| Mask check: Qwen 1.5B, Bw on ArithChain × 3 seeds (`mask_check.yaml`) | 3 | 3 | 6 |
 | Full fine-tuning control | 3 | – | – (does not fit a T4) |
 | **Main grid without full FT** (`main.yaml` minus 3 runs, + C + base + mech) | 90 | **≈ 91** | **≈ 181** |
-| Lookup arm (`lookup.yaml`): Qwen 1.5B A/B/B′ × 3 seeds, D1–D5 + filter (once) | 9 | 2.5 + 0.2 | 5 + 0.3 |
+| Lookup arm (`lookup.yaml`): Qwen 1.5B A/Bw/B′ × 3 seeds, D1–D5 + filter (once) | 9 | 2.5 + 0.2 | 5 + 0.3 |
 | Qwen2.5-3B scale check (first to drop) | 9 | 17 | 35 |
 
 Before the four cuts (ArithChain 5,000 training problems, 400 test problems per band, pass@k on seed 0, the faster T4 recipe), the core total was about 55 / 110 and the main grid about 170 / 340.
@@ -202,9 +203,15 @@ Order the jobs so that the most important results come first: core, then mixture
 * drop the ArithChain test to 200 per band (`eval.test_size`);
 * rent one larger GPU (an A100 or H100) for the second family; it also fits the full-FT control.
 
+## The mask check — `10_mask_check`
+
+B masks only the value inside `<result>…</result>` and trains the tags. So after a digit the only thing B is ever trained to write is `</result>`, and in Job 3 about 35% of its single-step ArithChain numbers had too few digits (B′ 1%, the base model 25%). This job tests whether the mask causes that. **Bw** masks the whole tool output, tags included, as is usual and as nB already does. Jobs 6, 7 and 9 use Bw in place of B; the finished B runs stay as they are.
+
+This job trains Bw on ArithChain with Qwen2.5-1.5B (3 seeds, ~5–6 T4-hours). Its last cell (`scripts/mask_check.py --hub`) compares Bw with Job 3's A, B and B′: if Bw comes close to B′, the B–B′ gap came mostly from training `</result>` alone; if Bw stays well below B′, masking the results costs arithmetic skill.
+
 ## The lookup arm (second skill) — `09_lookup`
 
-A generality check: the same A / B / B′ contrast with a lookup tool instead of a calculator, on two-hop factual questions ("What is the capital of the country where Frida Kahlo was born?"). Code in `offload/lookup/`, data in `data/processed/lookup/`.
+A generality check: the same A / Bw / B′ contrast with a lookup tool instead of a calculator, on two-hop factual questions ("What is the capital of the country where Frida Kahlo was born?"). Code in `offload/lookup/`, data in `data/processed/lookup/`.
 
 * **Data:** Wikidata (CC0), fetched through the QLever SPARQL mirror by `scripts/build_lookup.py download` and `candidates`: 196 sovereign states, five country relations (capital, currency, calling code, continent, top-level domain) and the 40 most-linked people born in each country. That gives 23,782 candidate questions about 5,274 people. `source.json` records the queries and the date.
 * **Step 1, the known-facts filter (once):** the base Qwen2.5-1.5B answers every hop closed-book (greedy, a short neutral prompt, alias-aware matching). A question is kept only if both of its hops are right. The splits are entity-disjoint: whole countries go to test, so no test person or country is in train or val. There are 500 test questions (at most 20 per country), about 300 for val, and up to 5,000 for train. The results go to the Hub's `lookup/` folder (`filter_report.json`, `filter_answers.jsonl`).
@@ -221,7 +228,7 @@ A generality check: the same A / B / B′ contrast with a lookup tool instead of
   * phantom-lookup accuracy (an invented value is scored against the true value of the key the model itself wrote);
   * silent overrides under D5;
   * D4 leaks.
-* **Analysis:** `analyze.py` adds the lookup family (A–B, B–B′, A–B′ with Holm) as its own section.
+* **Analysis:** `analyze.py` adds the lookup family (A–Bw, Bw–B′, A–B′ with Holm) as its own section.
 
 ## Bringing results back
 

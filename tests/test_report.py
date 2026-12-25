@@ -149,6 +149,42 @@ def test_tables_macros_and_mech_report(fake, tmp_path):
     assert "| qwen2.5-1.5b__arithchain__B__s0 | arithchain | pass / pass |" in md
 
 
+def test_tables_compare_with_bw_where_there_is_no_b():
+    from offload.report import headline_table
+
+    pair = {"counts": True}
+    entry = lambda *cs: {"table": {c: {"mean": .5, "min": .4, "max": .6, "n_seeds": 3} for c in cs},  # noqa: E731
+                         "comparisons": {f"{a}-{b}": pair for a, b in zip(cs, cs[1:])}}
+    tex = headline_table("f", {"gsm8k/D2/accuracy": entry("A", "Bw", "Bp")})
+    assert "differs from Bw." in tex and tex.count("50.0") == 3
+    rows = {ln.split(" & ")[0]: ln for ln in tex.splitlines() if " & " in ln}
+    assert "dagger" in rows["A"] and "dagger" in rows["B$'$"] and "dagger" not in rows["Bw"]
+    assert "differs from B." in headline_table("f", {"gsm8k/D2/accuracy": entry("A", "B", "Bw", "Bp")})
+    assert "differs from nB." in headline_table("f", {"gsm8k/D2/accuracy": entry("nA", "nB", "nBp")})
+
+
+def test_mask_check_counts_short_numbers(tmp_path):
+    import json
+
+    import mask_check as mc
+
+    rows = [{"gold": "123", "pred": "123", "correct": True}, {"gold": "123", "pred": "12", "correct": False},
+            {"gold": "123", "pred": "124", "correct": False}, {"gold": "7", "pred": None, "correct": False}]
+    s = mc.step_stats(rows)
+    assert (s["right"], s["too_short"], s["right_given_length"]) == (25, 50, 50)
+    assert [mc.n_digits(x) for x in ("-1,234.50", "0", None)] == [4, 1, 0]
+    for name, sr in (("m__base", rows), ("m__arithchain__Bw__s0", rows[:1]), ("m__arithchain__Bw__s1", rows[1:3]),
+                     ("m__gsm8k__Bw__s0", rows)):
+        d = tmp_path / name / "eval" / "arithchain_d3"
+        (d / "D2").mkdir(parents=True)
+        (d / "teacher_forced_B.jsonl").write_text("".join(json.dumps(r) + "\n" for r in sr))
+        (d / "D2" / "summary.json").write_text(json.dumps({"accuracy": .5}))
+    st = mc.collect(tmp_path, "m", "arithchain")
+    assert {c: len(v) for c, v in st.items()} == {"base": 1, "Bw": 2}  # the GSM8K run is another table
+    txt = mc.table(st)
+    assert "50.0 [0.0, 100.0]" in txt and "25.0 [0.0, 50.0]" in txt
+
+
 def test_figures_are_written_and_stamped_synthetic(fake, tmp_path):
     runs, a = fake
     from offload import figures

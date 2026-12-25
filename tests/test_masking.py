@@ -4,12 +4,14 @@ For every tokenizer (Qwen2.5 one-digit, Llama 3.2 three-digit groups, SmolLM2)
 and every training example: in B the masked assistant tokens are exactly the
 value tokens (the number inside ``<result>…</result>``, the output inside the
 output fence; the whole tool turn in the native format) and in B' none are
-masked.  The tags around the value are trained in both.
+masked.  The tags around the value are trained in both.  In Bw the whole runtime
+span is masked, tags included.
 """
 from __future__ import annotations
 
 import pytest
 
+from offload.formats import MASK_ALL
 from offload.masking import IGNORE, MaskError, Segment, build_example, check_example, encode_segments
 from offload.prompts import TOOL_PROMPT
 
@@ -166,6 +168,52 @@ def test_check_example_catches_bad_masks(qwen_tok):
         check_example(qwen_tok, ex2)
 
 
+@pytest.mark.parametrize("name", TOKS)
+def test_bw_masks_the_whole_tool_output_and_nothing_else(tokenizers, name):
+    tok = tokenizers[name]
+    for result in HARD_RESULTS:
+        for after in AFTER:
+            text, spans = _trace(result, after)
+            block = text[spans[0][0] : spans[0][1]]
+            b = build_example(tok, TOOL_PROMPT, "Q?", text, spans, mask_runtime=True)
+            w = build_example(tok, TOOL_PROMPT, "Q?", text, spans, mask_runtime=MASK_ALL)
+            assert w.input_ids == b.input_ids and w.runtime_mask == b.runtime_mask  # same text, same tokens
+            assert _masked_assistant_text(tok, w) == block == f"<result>{result}</result>"
+            assert _masked_assistant_text(tok, b) == result
+            # B trains </result>, the only target it ever sees after a digit; Bw has no target there
+            last = max(i for i, v in enumerate(b.value_mask) if v)
+            assert b.labels[last + 1] != IGNORE and w.labels[last + 1] == IGNORE
+            # everything the model itself writes keeps its loss
+            assert all(lab == t for t, lab, a, r in zip(w.input_ids, w.labels, w.assistant_mask, w.runtime_mask)
+                       if a and not r)
+
+
+def test_check_example_catches_bad_bw_masks(qwen_tok):
+    text, spans = _trace("24", " clips.")
+    ex = build_example(qwen_tok, TOOL_PROMPT, "Q?", text, spans, mask_runtime=MASK_ALL)
+    j = max(i for i, r in enumerate(ex.runtime_mask) if r)  # the end of </result>
+    ex.labels[j] = ex.input_ids[j]  # leak a tag token into the loss
+    with pytest.raises(MaskError):
+        check_example(qwen_tok, ex)
+    ex = build_example(qwen_tok, TOOL_PROMPT, "Q?", text, spans, mask_runtime=MASK_ALL)
+    j = next(i for i, a in enumerate(ex.assistant_mask) if a)
+    ex.labels[j] = IGNORE  # drop a model-written token from the loss
+    with pytest.raises(MaskError):
+        check_example(qwen_tok, ex)
+
+
+def test_bw_differs_from_b_only_in_the_mask(data_dir):
+    from offload.data.build import training_examples
+    from offload.formats import CONDITIONS, get_condition
+
+    assert get_condition("Bw").mask_runtime == MASK_ALL and get_condition("Bw").fmt == "B"
+    assert [c for c, k in CONDITIONS.items() if k.mask_runtime == MASK_ALL] == ["Bw"]
+    for ds in ("gsm8k", "arithchain"):
+        b, w = (training_examples(ds, c, data_dir, limit=300) for c in ("B", "Bw"))
+        assert [dict(x, mask_runtime=None) for x in b] == [dict(x, mask_runtime=None) for x in w]
+        assert {x["mask_runtime"] for x in w} == {MASK_ALL} and {x["mask_runtime"] for x in b} == {True}
+
+
 def test_bad_spans_rejected(qwen_tok):
     with pytest.raises(MaskError):
         build_example(qwen_tok, TOOL_PROMPT, "Q?", "abc", [(2, 10)], True)
@@ -180,7 +228,9 @@ def _check_all(tok, examples, max_len=None):
         rt_text = "".join(ex.text[a:b] for a, b in ex.runtime_char_spans)
         val_text = "".join(ex.text[a:b] for a, b in ex.value_char_spans)
         masked = _masked_assistant_text(tok, ex)
-        if e["mask_runtime"]:
+        if e["mask_runtime"] == MASK_ALL:
+            assert masked == rt_text, e["id"]
+        elif e["mask_runtime"]:
             assert masked == val_text, e["id"]
             if "assistant" in e:  # inline: the values are exactly the runtime outputs, tags excluded
                 assert val_text == "".join(_inner(e["assistant"][a:b]) for a, b in e["runtime_spans"])
@@ -202,7 +252,7 @@ def _inner(block: str) -> str:
     return "".join(p for p, v in split_runtime(block) if v)
 
 
-@pytest.mark.parametrize("cond", ["A", "B", "Bp"])
+@pytest.mark.parametrize("cond", ["A", "B", "Bw", "Bp"])
 def test_every_gsm8k_training_example_qwen(qwen_tok, data_dir, cond):
     from offload.data.build import training_examples
 
@@ -211,7 +261,7 @@ def test_every_gsm8k_training_example_qwen(qwen_tok, data_dir, cond):
     assert _check_all(qwen_tok, ex, max_len=1024) == 0
 
 
-@pytest.mark.parametrize("cond", ["B", "Bp", "C"])
+@pytest.mark.parametrize("cond", ["B", "Bw", "Bp", "C"])
 def test_every_arithchain_training_example_qwen(qwen_tok, data_dir, cond):
     from offload.data.build import training_examples
 
@@ -222,11 +272,11 @@ def test_every_arithchain_training_example_qwen(qwen_tok, data_dir, cond):
 
 @pytest.mark.parametrize("name", ["llama3.2", "smollm2"])
 @pytest.mark.parametrize("dataset", ["gsm8k", "arithchain"])
-def test_every_training_example_other_tokenizers(tokenizers, data_dir, name, dataset):
+@pytest.mark.parametrize("cond", ["Bw", "Bp"])
+def test_every_training_example_other_tokenizers(tokenizers, data_dir, name, dataset, cond):
     from offload.data.build import training_examples
 
-    for cond in ("B", "Bp"):
-        assert _check_all(tokenizers[name], training_examples(dataset, cond, data_dir)) >= 0
+    assert _check_all(tokenizers[name], training_examples(dataset, cond, data_dir)) >= 0
 
 
 @pytest.mark.parametrize("cond", ["M-25", "nB", "nBp", "nA", "recovery"])

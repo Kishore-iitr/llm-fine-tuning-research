@@ -60,7 +60,7 @@ def split_ids(dataset: str, split: str, data_dir, pool: dict[str, dict], require
     return sorted(ids)
 
 
-def example_for(problem: dict, fmt: str, mask_runtime: bool) -> dict:
+def example_for(problem: dict, fmt: str, mask_runtime: bool | str) -> dict:
     if fmt in ("native_A", "native_B"):
         if fmt == "native_A":
             r = render_problem(problem, "A")
@@ -98,9 +98,9 @@ def training_examples(
     recovery_n: int | None = None,
     limit: int | None = None,
 ) -> list[dict]:
-    """Examples for (dataset, condition).  ``condition`` is A, B, Bp, C, M-1/M-5/M-25/M-50,
+    """Examples for (dataset, condition).  ``condition`` is A, B, Bw, Bp, C, M-1/M-5/M-25/M-50,
     nA/nB/nBp (native format), or ``recovery`` (A format on the held-out recovery slice)."""
-    if dataset == "lookup":  # the second-skill arm (offload/lookup): A, B and B' only
+    if dataset == "lookup":  # the second-skill arm (offload/lookup): A, B, Bw and B' only
         from offload.lookup.data import training_examples as lookup_examples
 
         return lookup_examples(condition, data_dir, split=split, limit=limit)

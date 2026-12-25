@@ -46,7 +46,7 @@ def load_model(name: str) -> dict:
 @dataclass
 class RunConfig:
     model: str
-    condition: str  # A, B, Bp, C, M-1, M-5, M-25, M-50, nA, nB, nBp, recovery
+    condition: str  # A, B, Bw, Bp, C, M-1, M-5, M-25, M-50, nA, nB, nBp, recovery
     dataset: str  # gsm8k | arithchain
     seed: int = 0
     full_ft: bool = False

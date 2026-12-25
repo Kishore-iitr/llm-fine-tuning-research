@@ -18,11 +18,11 @@ import numpy as np  # noqa: E402
 
 from offload.report import LABEL, order_key  # noqa: E402
 
-COLOR = {"A": "#257de0", "B": "#f47230", "Bp": "#00b894", "C": "#f2a600", "base": "#8a8a8a",
+COLOR = {"A": "#257de0", "B": "#f47230", "Bw": "#8f3208", "Bp": "#00b894", "C": "#f2a600", "base": "#8a8a8a",
          "nA": "#257de0", "nB": "#f47230", "nBp": "#00b894",
          # mixtures: one violet ramp, light -> dark with the share of tool-free data
          "M-1": "#b9adf5", "M-5": "#9887ef", "M-25": "#6a4ce2", "M-50": "#4a2fb8"}
-MARKER = {"A": "o", "B": "s", "Bp": "^", "C": "D", "base": "x", "nA": "o", "nB": "s", "nBp": "^",
+MARKER = {"A": "o", "B": "s", "Bw": "p", "Bp": "^", "C": "D", "base": "x", "nA": "o", "nB": "s", "nBp": "^",
           "M-1": "v", "M-5": "<", "M-25": ">", "M-50": "P"}
 ERROR_COLOR = {"arithmetic": "#ee7fac", "planning": "#008a17", "format": "#6a4ce2", "corrupted_tool": "#ec4647"}
 TEXT, GRID = "#333333", "#e3e3e3"

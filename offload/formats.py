@@ -9,14 +9,20 @@ A solved problem is stored once, as a list of *segments*:
 and rendered into each training condition:
 
     A   (mental)            ``48/2 = 24``                                   no runtime spans
-    B   (calculator)        ``<calc>48/2</calc><result>24</result>``         runtime span masked
+    B   (calculator)        ``<calc>48/2</calc><result>24</result>``         value masked, tags trained
+    Bw  (calculator)        same text as B                                   whole runtime span masked
     B'  (calculator, kept)  same text as B                                   runtime span kept in loss
     C   (program)           ```python ...``` + runtime output block           output block masked
 
 Rendering returns the assistant text plus the character spans written by the
 runtime (``RenderedTrace.runtime_spans``).  Whether those spans are masked is
-decided by the condition (see :data:`CONDITIONS`), not by the text, so B and B'
+decided by the condition (see :data:`CONDITIONS`), not by the text, so B, Bw and B'
 have byte-identical text.
+
+Why Bw exists: B trains the closing ``</result>`` but not the digits before it, so the only
+thing B is ever trained to write after a digit is ``</result>``.  That may be why it closes
+numbers too early when it has to write the value itself.  Bw masks everything the tool writes, tags included
+(the usual practice, and what nB does), and gives no such signal.
 """
 from __future__ import annotations
 
@@ -29,16 +35,21 @@ OUT_OPEN, OUT_CLOSE = "\n```output\n", "\n```\n"
 ANSWER_PREFIX = "Answer: "
 
 
+MASK_ALL = "all"  # Condition.mask_runtime: the whole runtime span, tags included
+
+
 @dataclass(frozen=True)
 class Condition:
     name: str
     fmt: str  # "A" | "B" | "C" | "native_A" | "native_B"
-    mask_runtime: bool  # True: runtime-written tokens get no loss
+    # which runtime-written tokens get no loss: False none, True the value only, MASK_ALL the whole span
+    mask_runtime: bool | str
 
 
 CONDITIONS: dict[str, Condition] = {
     "A": Condition("A", "A", False),
     "B": Condition("B", "B", True),
+    "Bw": Condition("Bw", "B", MASK_ALL),  # B with the whole tool output masked
     "Bp": Condition("Bp", "B", False),  # B-prime
     "C": Condition("C", "C", True),
     "nA": Condition("nA", "native_A", False),

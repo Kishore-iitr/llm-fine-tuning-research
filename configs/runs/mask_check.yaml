@@ -1,0 +1,7 @@
+# Qwen2.5-1.5B, ArithChain, Bw: B with the whole tool output masked, tags included (offload/formats.py).
+# Compare with the core grid's A, B and B' runs (scripts/mask_check.py).
+grid:
+  - models: [qwen2.5-1.5b]
+    datasets: [arithchain]
+    conditions: [Bw]
+    seeds: [0, 1, 2]

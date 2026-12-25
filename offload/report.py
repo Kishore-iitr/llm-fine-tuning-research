@@ -23,7 +23,7 @@ MARGIN = 0.02          # "beats the null/copy baseline" means by at least this m
 USED_DELTA = 0.05      # patching B' (or A) -> B must raise B's phantom-interpreter accuracy this much
 CF_TRANSFER = 0.10     # counterfactual patching must pull this share of outputs to the donor's value
 
-ORDER = ["base", "A", "B", "Bp", "C", "M-1", "M-5", "M-25", "M-50", "nA", "nB", "nBp", "recovery"]
+ORDER = ["base", "A", "B", "Bw", "Bp", "C", "M-1", "M-5", "M-25", "M-50", "nA", "nB", "nBp", "recovery"]
 LABEL = {"Bp": "B′", "nBp": "nB′"}
 TEX_LABEL = {"base": "Base", "Bp": "B$'$", "nBp": "nB$'$"}
 TS_LABEL = {"gsm8k": "GSM8K", "gsm_hard": "GSM-Hard", "math500": "MATH-500 (L1–3)",
@@ -193,12 +193,18 @@ def _cell(entry: dict | None, cond: str, scale: float = 100.0, ref: str = "B") -
     return txt
 
 
+def ref_condition(fam: dict, keys) -> str:
+    """The condition the daggers compare with: B; Bw where there is no B; nB in the native family."""
+    conds = {c for k in keys if k in fam for c in fam[k]["table"]}
+    return next((c for c in ("B", "Bw", "nB") if c in conds), "B")
+
+
 def latex_table(fam: dict, columns: list[tuple[str, str]], caption: str, label: str,
                 metric_scale: float = 100.0) -> str:
     """``columns``: (header, entry key in the family) pairs; rows: every condition present.
-    The dagger marks differences to B (to nB in the native-format family)."""
+    The dagger marks differences to :func:`ref_condition`."""
     conds = sorted({c for _, k in columns if k in fam for c in fam[k]["table"]}, key=order_key)
-    ref = "nB" if "nB" in conds and "B" not in conds else "B"
+    ref = ref_condition(fam, [k for _, k in columns])
     head = " & ".join(h for h, _ in columns)
     lines = ["\\begin{table}[t]", "\\centering", "\\small", f"\\caption{{{caption}}}", f"\\label{{{label}}}",
              f"\\begin{{tabular}}{{l{'c' * len(columns)}}}", "\\toprule", f"Condition & {head} \\\\", "\\midrule"]
@@ -215,7 +221,8 @@ def deployment_table(fam_name: str, fam: dict, test_set: str, metric: str = "acc
     if not cols:
         return None
     cap = (f"{TS_TEX.get(test_set, test_set)}: {metric.replace('_', ' ')} (\\%) under each deployment, "
-           f"{tex_escape(fam_name)}. Seed mean [min, max]; $^\\dagger$: differs from B (exceeds the seed range, "
+           f"{tex_escape(fam_name)}. Seed mean [min, max]; $^\\dagger$: differs from "
+           f"{ref_condition(fam, [k for _, k in cols])} (exceeds the seed range, "
            "95\\% CI excludes 0, Holm).")
     return latex_table(fam, cols, cap, f"tab:{slug(fam_name)}-{slug(test_set)}-{slug(metric)}")
 
@@ -232,7 +239,7 @@ def headline_table(fam_name: str, fam: dict, columns=HEADLINE) -> str | None:
         return None
     cap = (f"Headline results, {tex_escape(fam_name)} (\\%). D1 tool present, D2 removed silently, D3 removed and "
            "told, D4 tool format blocked. Step acc.: teacher-forced arithmetic accuracy in the trained format. "
-           "Seed mean [min, max]; $^\\dagger$: differs from B.")
+           f"Seed mean [min, max]; $^\\dagger$: differs from {ref_condition(fam, [k for _, k in cols])}.")
     return latex_table(fam, cols, cap, f"tab:{slug(fam_name)}-headline")
 
 
@@ -242,7 +249,7 @@ def arithchain_table(fam_name: str, fam: dict, deployment: str = "D4") -> str | 
     if not cols:
         return None
     cap = (f"ArithChain accuracy (\\%) by digit band under {deployment}, {tex_escape(fam_name)}. "
-           "Seed mean [min, max]; $^\\dagger$: differs from B.")
+           f"Seed mean [min, max]; $^\\dagger$: differs from {ref_condition(fam, [k for _, k in cols])}.")
     return latex_table(fam, cols, cap, f"tab:{slug(fam_name)}-arithchain-{deployment.lower()}")
 
 
